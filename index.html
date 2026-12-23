@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#146148" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Meridian" />
+  <title>Meridian — Retirement Planner</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <!-- Private Owner Sign-In Gate -->
+  <div id="auth-gate" class="auth-gate">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark brand-mark-lg" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="8" fill="#E8F3EE"/>
+            <path d="M6 19.5L11.5 13.5L15.5 16.5L22 9" stroke="#146148" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M18 9H22V13" stroke="#146148" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="auth-title">Meridian</h1>
+          <p class="auth-subtitle">Private Retirement Planner</p>
+        </div>
+      </div>
+
+      <p class="auth-desc" id="auth-desc">
+        This private retirement workspace is restricted to the owner and invited Gmail users. Sign in with your authorized Google account to access your retirement scenarios across desktop and mobile.
+      </p>
+
+      <div id="auth-error" class="auth-alert" role="alert" hidden></div>
+
+      <div class="auth-actions" id="auth-actions">
+        <button id="btn-google-signin" class="btn btn-primary btn-lg auth-btn" type="button">
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <path fill="#fff" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.71v2.26h2.92a8.78 8.78 0 0 0 2.68-6.61z"/>
+            <path fill="#E8F3EE" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z"/>
+            <path fill="#C7E2D6" d="M3.96 10.71A5.41 5.41 0 0 1 3.68 9c0-.59.1-1.17.28-1.71V4.96H.96A9 9 0 0 0 0 9c0 1.45.35 2.82.96 4.04l3-2.33z"/>
+            <path fill="#fff" d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z"/>
+          </svg>
+          <span>Sign in with Google</span>
+        </button>
+
+        <div class="auth-divider"><span>Invited new user?</span></div>
+
+        <button id="btn-google-login-new" class="btn btn-secondary auth-btn" type="button">
+          <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
+            <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.71v2.26h2.92a8.78 8.78 0 0 0 2.68-6.61z"/>
+            <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z"/>
+            <path fill="#FBBC05" d="M3.96 10.71A5.41 5.41 0 0 1 3.68 9c0-.59.1-1.17.28-1.71V4.96H.96A9 9 0 0 0 0 9c0 1.45.35 2.82.96 4.04l3-2.33z"/>
+            <path fill="#EA4335" d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z"/>
+          </svg>
+          <span>Continue Locally Without Sign-In</span>
+        </button>
+
+        <p class="muted-sm" style="text-align:center;margin-top:2px">
+          New users can log in only after their Gmail address is added by the owner in Account Management.
+        </p>
+
+        <a id="btn-open-browser" class="btn btn-secondary auth-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>
+          Open in Browser to Sign In ↗
+        </a>
+      </div>
+
+      <div class="auth-footer">
+        <span>Zero bank account linking</span>
+        <span>·</span>
+        <span>Invite-only access</span>
+        <span>·</span>
+        
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="8" fill="#E8F3EE"/>
+            <path d="M6 19.5L11.5 13.5L15.5 16.5L22 9" stroke="#146148" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M18 9H22V13" stroke="#146148" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">Meridian</div>
+          <div class="brand-sub">Retirement Planner</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav">
+        <div class="nav-group-label">PLAN &amp; FORECAST</div>
+        <button class="nav-item active" data-view="overview" data-help="nav-overview" type="button">
+          <span class="nav-icon">◎</span><span>Overview</span><span class="hh-q" aria-hidden="true">?</span>
+        </button>
+        <button class="nav-item" data-view="plan" data-help="nav-plan" type="button">
+          <span class="nav-icon">✎</span><span>Your Plan</span><span class="hh-q" aria-hidden="true">?</span>
+        </button>
+        <button class="nav-item" data-view="cashflow" data-help="nav-cashflow" type="button">
+          <span class="nav-icon">⇄</span><span>Cash Flow &amp; Taxes</span><span class="hh-q" aria-hidden="true">?</span>
+        </button>
+
+        <div class="nav-group-label">OPTIMIZERS</div>
+        <button class="nav-item" data-view="roth" data-help="nav-roth" type="button">
+          <span class="nav-icon">◆</span><span>Roth &amp; Tax Map</span><span class="hh-q" aria-hidden="true">?</span>
+        </button>
+        <button class="nav-item" data-view="withdrawals" data-help="nav-withdrawals" type="button">
+          <span class="nav-icon">◩</span><span>Withdrawals &amp; Mix</span><span class="hh-q" aria-hidden="true">?</span>
+        </button>
+        <button class="nav-item" data-view="medicare" data-help="nav-medicare" type="button">
+          <span class="nav-icon">✚</span><span>Medicare &amp; LTC</span><span class="hh-q" aria-hidden="true">?</span>
+        </button>
+
+        <div class="nav-group-label">ACTION &amp; SCENARIOS</div>
+        <button class="nav-item" data-view="alerts" data-help="nav-alerts" type="button">
+          <span class="nav-icon">◷</span><span>Alerts &amp; Dates</span>
+          <span class="nav-badge" id="nav-alerts-badge">0</span>
+          <span class="hh-q" aria-hidden="true">?</span>
+        </button>
+        <button class="nav-item" data-view="scenarios" data-help="nav-scenarios" type="button">
+          <span class="nav-icon">⊞</span><span>Scenarios</span><span class="hh-q" aria-hidden="true">?</span>
+        </button>
+        
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="privacy-pill">
+          <span class="status-dot"></span>
+          <span id="sidebar-owner-label">Private Vault</span>
+        </div>
+        <div class="sidebar-footer-links">
+          <button type="button" class="link-btn" id="sidebar-saveload">Save / Load</button>
+          <button type="button" class="link-btn" id="sidebar-signout">Sign Out</button>
+        </div>
+        <div style="margin-top:8px">
+          
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <select id="scenario-select" class="scenario-select" aria-label="Active scenario" data-help="topbar-scenario"></select>
+          
+          <span id="role-pill" class="badge badge-blue" hidden></span>
+          <span id="demo-pill" class="badge badge-amber" hidden>Demo Household</span>
+        </div>
+
+        <div class="topbar-right">
+          <span id="save-status" class="save-pill" data-help="topbar-save">Auto-saved</span>
+
+          <div class="segmented" role="group" aria-label="Dollar display mode" data-help="topbar-dollars">
+            <button type="button" class="seg-btn active" data-dollar="today">Today's $</button>
+            <button type="button" class="seg-btn" data-dollar="future">Future $</button>
+          </div>
+
+          <button type="button" id="btn-hover-help" class="btn btn-sm btn-ghost hover-help-toggle" data-help="topbar-hoverhelp" title="Toggle 5-Layer Hover Help (?)">
+            <span class="hh-bulb" aria-hidden="true">💡</span>
+            <span id="hover-help-label">Hover Help: OFF</span>
+          </button>
+
+          <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary" data-help="topbar-backup">Save / Load</button>
+          <button type="button" id="btn-snapshot" class="btn btn-sm btn-secondary" data-help="topbar-snapshot">Snapshot</button>
+          <button type="button" id="btn-theme" class="btn btn-sm btn-icon" data-help="topbar-theme" aria-label="Toggle color theme" title="Toggle light/dark mode">◐</button>
+        </div>
+      </header>
+
+      <!-- Read-Only Access Banner for Regular Users -->
+      <div id="readonly-banner" class="readonly-banner" hidden>
+        <span>👁 <strong>Read-Only Access:</strong> You can explore every workspace, Sankey cash flow, Hover Help tooltip, scenario, and print Snapshot PDFs. Plan editing and saving require Admin access.</span>
+      </div>
+
+      <!-- Hover Help Mode Active Banner (matches screenshot) -->
+      <div id="hover-help-banner" class="hover-help-banner" hidden>
+        <div class="hh-banner-text">
+          <span aria-hidden="true">💡</span>
+          <span><strong>Hover Help Mode Active:</strong> Move your cursor over any <strong>KPI Card, Section Header, Input Tab, Form Field, Topbar Control, Sidebar Item,</strong> or <span class="hh-key-pill">?</span> badge for 5-layer financial explainability (demo links inside tooltips are clickable · press <span class="hh-key-pill">?</span> anytime to toggle).</span>
+        </div>
+        <button type="button" class="btn btn-xs btn-secondary" id="btn-turn-off-help">Turn Off Hover Help</button>
+      </div>
+
+      <div id="demo-banner" class="demo-banner" hidden>
+        <div class="demo-banner-text">
+          <strong>Exploring Sample Household (Alex &amp; Maya):</strong> All projections, Roth conversions, and milestones are live with realistic numbers. Edit any input or start fresh anytime.
+        </div>
+        <div class="demo-banner-actions">
+          <button type="button" class="btn btn-sm btn-primary" id="btn-enter-my-numbers">Enter My Numbers</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-start-blank">Start Blank</button>
+          <button type="button" class="btn-close-banner" id="btn-dismiss-demo" aria-label="Dismiss banner">×</button>
+        </div>
+      </div>
+
+      <div id="sync-error-banner" class="error-banner" role="alert" hidden></div>
+
+      <main id="view-root" class="view-root" tabindex="-1"></main>
+    </div>
+
+    <!-- Mobile iOS Bottom Tab Bar -->
+    <nav class="mobile-tabbar" aria-label="Mobile Navigation" id="mobile-tabbar">
+      <button class="m-tab active" data-view="overview" type="button"><span>◎</span><small>Overview</small></button>
+      <button class="m-tab" data-view="plan" type="button"><span>✎</span><small>Plan</small></button>
+      <button class="m-tab" data-view="cashflow" type="button"><span>⇄</span><small>Cash Flow</small></button>
+      <button class="m-tab" data-view="roth" type="button"><span>◆</span><small>Roth</small></button>
+      <button class="m-tab" id="btn-mobile-more" type="button"><span>☰</span><small>More</small></button>
+    </nav>
+  </div>
+
+  <!-- Mobile More Drawer -->
+  <div id="mobile-drawer" class="modal-backdrop" hidden>
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2>More Workspaces</h2>
+        <button type="button" class="btn btn-sm btn-secondary" data-close-modal="mobile-drawer">Close</button>
+      </div>
+      <div class="mobile-more-grid">
+        <button class="btn btn-secondary" data-mobile-view="withdrawals" type="button">◩ Withdrawals &amp; Mix</button>
+        <button class="btn btn-secondary" data-mobile-view="medicare" type="button">✚ Medicare &amp; LTC</button>
+        <button class="btn btn-secondary" data-mobile-view="alerts" type="button">◷ Alerts &amp; Dates</button>
+        <button class="btn btn-secondary" data-mobile-view="scenarios" type="button">⊞ Scenarios</button>
+        
+        <button class="btn btn-secondary" id="mobile-toggle-help" type="button">💡 Toggle Hover Help</button>
+        <button class="btn btn-secondary" id="mobile-snapshot" type="button">⎙ 1-Page Snapshot</button>
+        <button class="btn btn-secondary" id="mobile-backup" type="button">↓ Save / Load JSON</button>
+        
+        <button class="btn btn-secondary" id="mobile-signout" type="button">Sign Out</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Executive Snapshot Modal -->
+  <div id="snapshot-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-xl">
+      <div class="modal-header no-print">
+        <div>
+          <h2 class="serif-title">Executive Retirement Snapshot</h2>
+          <p class="muted-sm">Clean one-page summary ready to print or save as PDF.</p>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" class="btn btn-primary" id="btn-print-snapshot">Print / Save PDF</button>
+          <button type="button" class="btn btn-secondary" data-close-modal="snapshot-modal">Close</button>
+        </div>
+      </div>
+      <div id="snapshot-body" class="snapshot-body"></div>
+    </div>
+  </div>
+
+  <!-- Backup / Restore Modal -->
+  <div id="backup-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <div>
+          <h2 class="serif-title">Save / Load JSON Backup</h2>
+          <p class="muted-sm">Your plans auto-save privately to your account. Export or import JSON backups anytime.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" data-close-modal="backup-modal">Close</button>
+      </div>
+      <div class="backup-section">
+        <h3>Export JSON Backup</h3>
+        <p class="muted-sm">Download a complete snapshot of all your scenarios and settings.</p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="btn-export-json">Download JSON Backup</button>
+          <button type="button" class="btn btn-secondary" id="btn-copy-json">Copy JSON to Clipboard</button>
+        </div>
+      </div>
+      <div class="backup-section" id="backup-restore-section">
+        <h3>Restore from JSON File or Paste</h3>
+        <input type="file" id="import-json-file" accept=".json,application/json" class="file-input" />
+        <textarea id="import-json-text" class="textarea" rows="5" placeholder="Or paste exported Meridian JSON here..."></textarea>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-import-json-text">Restore Pasted JSON</button>
+        </div>
+        <div id="backup-msg" class="muted-sm"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5-Layer Hover Help Popover -->
+  <div id="hover-help-card" class="hover-help-card" hidden role="tooltip"></div>
+
+  <!-- Live Choice Trade-Offs (Pros & Cons) Advisor Popup -->
+  <div id="choice-advisor-card" class="choice-advisor-card" hidden role="status" aria-live="polite"></div>
+
+  <!-- Chart Tooltip -->
+  <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,301 @@
+import { esc, fmtCompact, fmtMoney, displayFromNominal } from '../format.js';
+import { compareRothPolicies, analyzeRothTaxFundingStrategies, ROTH_POLICIES } from '../../engine/optimizers.js';
+import { getDemoVideoForView } from '../../data/demoVideos.js';
+import { captureAdvisorSnapshot, showChoiceAdvisor } from '../choiceAdvisor.js';
+
+export function renderRothView(root, store) {
+  const plan = store.activePlan;
+  const dm = store.dollarMode;
+  const demo = getDemoVideoForView('roth');
+  const cmp = compareRothPolicies(plan);
+  const funding = analyzeRothTaxFundingStrategies(plan, cmp);
+  const activePol = plan.strategy.rothPolicy || 'none';
+  const activeRows = (cmp.policies.find((p) => p.id === activePol)?.rows || []).filter(
+    (r) => r.age >= Number(plan.strategy.rothStartAge) - 1 && r.age <= Number(plan.strategy.rothEndAge) + 2
+  );
+
+  root.innerHTML = `
+    <div class="view-header">
+      <div>
+        <h1 class="view-title">Roth Conversion &amp; Tax Map</h1>
+        <p class="view-subtitle">Compare 6 multi-year Roth strategies to minimize lifetime taxes, avoid 2-year Medicare IRMAA cliffs, and maximize SECURE 2.0 heir wealth.</p>
+      </div>
+      <div class="btn-row">
+        ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+        <button type="button" class="btn btn-primary" id="btn-apply-rec-roth">Apply Recommended (${esc(cmp.recommended.short)})</button>
+      </div>
+    </div>
+
+    <div class="card" data-help="card-roth-table">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">6-Policy Multi-Year Roth Conversion Explorer <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">All figures in Today's $ purchasing power so strategies compare apples to apples.</p>
+        </div>
+        <span class="badge badge-green">Recommended: ${esc(cmp.recommended.name)}</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Conversion Strategy</th>
+              <th class="num">Total Converted</th>
+              <th class="num">Lifetime Taxes</th>
+              <th class="num">Total IRMAA</th>
+              <th class="num">Heir After-Tax Legacy</th>
+              <th class="num">Net Gain vs. None</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${cmp.policies
+              .map((p) => {
+                const isSelected = p.id === activePol;
+                const isRec = p.id === cmp.recommended.id;
+                return `
+                  <tr class="${isSelected ? 'row-active' : ''}">
+                    <td>
+                      <strong>${esc(p.name)}</strong>
+                      ${isRec ? ' <span class="badge badge-green">Recommended</span>' : ''}
+                      ${isSelected ? ' <span class="badge badge-blue">Active</span>' : ''}
+                    </td>
+                    <td class="num">${esc(fmtCompact(p.totalConvertedReal))}</td>
+                    <td class="num">${esc(fmtCompact(p.lifetimeTaxesReal))}</td>
+                    <td class="num">${esc(fmtCompact(p.lifetimeIrmaaReal))} <span class="muted-sm">(${p.irmaaYears}y)</span></td>
+                    <td class="num"><strong>${esc(fmtCompact(p.heirLegacyReal))}</strong> <span class="muted-sm">(${p.heirTaxFreeSharePct}% free)</span></td>
+                    <td class="num" style="color:${p.netGainVsNone >= 0 ? 'var(--accent)' : 'var(--red)'}">
+                      <strong>${p.netGainVsNone >= 0 ? '+' : ''}${esc(fmtCompact(p.netGainVsNone))}</strong>
+                    </td>
+                    <td>
+                      <button type="button" class="btn btn-xs ${isSelected ? 'btn-primary' : 'btn-secondary'}" data-pick-roth="${p.id}">
+                        ${isSelected ? 'Selected' : 'Select'}
+                      </button>
+                    </td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card" data-help="card-roth-funding">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Conversion Tax Funding: Brokerage vs. IRA Withholding <span class="hh-q">?</span></h2>
+            <p class="card-subtitle">Paying conversion tax from taxable Brokerage keeps 100% of converted dollars compounding inside Roth.</p>
+          </div>
+        </div>
+        <div class="callout callout-green">
+          Paying conversion taxes from <strong>Taxable Brokerage</strong> adds
+          <strong>+${esc(fmtCompact(Math.max(0, cmp.fundingComparison.brokerageAdvantageReal)))}</strong>
+          in heir after-tax legacy vs. withholding taxes from the IRA on <em>${esc(cmp.fundingComparison.policyName)}</em>.
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="roth-tax-source">Tax Payment Source</label>
+            <select id="roth-tax-source">
+              <option value="brokerage" ${plan.strategy.rothTaxSource === 'brokerage' ? 'selected' : ''}>Pay from Taxable Brokerage / Cash (Recommended)</option>
+              <option value="ira" ${plan.strategy.rothTaxSource === 'ira' ? 'selected' : ''}>Withhold from Converted IRA</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="roth-irmaa-buf">IRMAA Cliff Safety Buffer ($)</label>
+            <input id="roth-irmaa-buf" type="number" step="500" min="0" max="25000" value="${plan.strategy.irmaaBuffer}" />
+            <span class="field-hint">Cushion below Tier 1/2 cliff for dividends &amp; year-end distributions.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Conversion Window &amp; Age 70½ QCDs <span class="hh-q">?</span></h2>
+            <p class="card-subtitle">Target early-retirement gap years before RMDs start, and offset RMDs with tax-free QCDs.</p>
+          </div>
+        </div>
+        <div class="form-grid-3">
+          <div class="field"><label>Start Age</label><input id="roth-start" type="number" min="45" max="80" value="${plan.strategy.rothStartAge}" /></div>
+          <div class="field"><label>End Age</label><input id="roth-end" type="number" min="50" max="85" value="${plan.strategy.rothEndAge}" /></div>
+          <div class="field"><label>Annual QCD @ 70½+ ($)</label><input id="roth-qcd" type="number" min="0" max="111000" step="1000" value="${plan.strategy.qcdAnnual}" /></div>
+        </div>
+        <p class="muted-sm" style="margin-top:10px">Qualified Charitable Distributions (QCDs) transfer directly from Pre-Tax IRAs to 501(c)(3) charities starting at age 70½, satisfying RMDs with zero AGI or IRMAA impact.</p>
+      </div>
+    </div>
+
+    <div class="card" data-help="card-roth-cash-strategies">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Funding Roth Conversions: Cash-Sourcing Waterfall &amp; Tax-Minimizing Strategies <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">
+            How to raise cash for your estimated conversion tax bill on <strong>${esc(funding.policyName)}</strong> (${esc(funding.windowLabel)}${funding.isFallbackToRec ? ' · previewing Recommended policy' : ''}) without triggering unnecessary capital gains, NIIT, or IRMAA cliffs.
+          </p>
+        </div>
+        <span class="badge ${funding.fundingGapReal === 0 ? 'badge-green' : 'badge-amber'}">
+          ${funding.fundingGapReal === 0 ? '100% Covered Outside IRA' : `${funding.coveragePct}% Covered · Build ${esc(fmtCompact(funding.fundingGapReal))} War Chest`}
+        </span>
+      </div>
+
+      <div class="roth-fund-kpis">
+        <div class="roth-fund-kpi">
+          <span class="roth-fund-kpi-lbl">Est. Total Conversion Tax</span>
+          <strong>${esc(fmtCompact(funding.totalEstConvTaxReal))}</strong>
+          <small>Across ${funding.conversionYears} conversion yrs (Today's $)</small>
+        </div>
+        <div class="roth-fund-kpi">
+          <span class="roth-fund-kpi-lbl">Avg / Peak Annual Tax Cash</span>
+          <strong>${esc(fmtCompact(funding.avgAnnualTaxReal))}/yr</strong>
+          <small>Peak year: ${esc(fmtCompact(funding.peakAnnualTaxReal))}</small>
+        </div>
+        <div class="roth-fund-kpi">
+          <span class="roth-fund-kpi-lbl">Outside Cash + Brokerage</span>
+          <strong>${esc(fmtCompact(funding.outsideLiquidityReal))}</strong>
+          <small>Cash ${esc(fmtCompact(funding.cashAvail))} · Brok ${esc(fmtCompact(funding.brokerageAvail))} (~${funding.embeddedGainPct}% gain)</small>
+        </div>
+        <div class="roth-fund-kpi">
+          <span class="roth-fund-kpi-lbl">Outside-Pay Heir Advantage</span>
+          <strong style="color:var(--accent)">+${esc(fmtCompact(funding.brokerageAdvantageReal))}</strong>
+          <small>vs. withholding tax inside IRA</small>
+        </div>
+      </div>
+
+      <h3 class="roth-sub-title">Recommended Cash-Funding Waterfall (Lowest Tax Drag First)</h3>
+      <div class="table-wrap" style="margin-bottom:18px">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:60px">Order</th>
+              <th>Cash Source</th>
+              <th class="num">Plan Allocation</th>
+              <th>Extra Tax Impact</th>
+              <th>How It Works for Your Plan</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${funding.waterfall
+              .map(
+                (w) => `
+                <tr>
+                  <td><span class="badge badge-blue">Step ${w.step}</span></td>
+                  <td><strong>${esc(w.source)}</strong></td>
+                  <td class="num"><strong>${esc(fmtCompact(w.allocatedReal))}</strong></td>
+                  <td><span class="badge ${w.extraTaxDrag.includes('0%') || w.extraTaxDrag.includes('Fully') || w.extraTaxDrag.includes('Minimal') ? 'badge-green' : 'badge-amber'}">${esc(w.extraTaxDrag)}</span></td>
+                  <td class="muted-sm">${esc(w.detail)}</td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="roth-sub-title">6 Strategies to Source Conversion Tax Cash While Minimizing Overall Taxes</h3>
+      <div class="roth-strategy-grid">
+        ${funding.strategies
+          .map(
+            (st) => `
+            <div class="roth-strat-card">
+              <div class="roth-strat-top">
+                <strong>${esc(st.name)}</strong>
+                <span class="badge badge-${st.badgeTone}">${esc(st.badge)}</span>
+              </div>
+              <div class="roth-strat-fit">${esc(st.fit)}</div>
+              <p class="roth-strat-body">${esc(st.how)}</p>
+              <div class="roth-strat-line roth-strat-pro"><span>✓ Tax Advantage:</span> ${esc(st.taxBenefit)}</div>
+              <div class="roth-strat-line roth-strat-con"><span>⚠ Watch-Out:</span> ${esc(st.watchOut)}</div>
+            </div>`
+          )
+          .join('')}
+      </div>
+    </div>
+
+    <div class="card" data-help="card-roth-audit">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Year-by-Year 3-Step Headroom Audit <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">Step 1: Taxable SS + Baseline Income → Step 2: Bracket Room → Step 3: 2-Year IRMAA Cliff Limit.</p>
+        </div>
+      </div>
+      <div class="table-wrap" style="max-height:360px;overflow-y:auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Year / Age</th>
+              <th class="num">MAGI</th>
+              <th class="num">Bracket Room</th>
+              <th class="num">IRMAA Room</th>
+              <th>Binding Limiter</th>
+              <th class="num">Planned Conversion</th>
+              <th>IRMAA Tier</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${activeRows
+              .map((r) => {
+                const sc = (v) => displayFromNominal(v, r.inflFactor, dm);
+                return `
+                  <tr class="${r.irmaaTier > 0 ? 'row-warn' : ''}">
+                    <td><strong>${r.year}</strong> · Age ${r.age}</td>
+                    <td class="num">${esc(fmtMoney(sc(r.magi)))}</td>
+                    <td class="num">${esc(fmtMoney(sc(r.rothAudit?.bracketRoom || 0)))}</td>
+                    <td class="num">${r.rothAudit?.irmaaRoom != null ? esc(fmtMoney(sc(r.rothAudit.irmaaRoom))) : 'N/A (<63)'}</td>
+                    <td><span class="badge">${esc(r.rothAudit?.limiter || '—')}</span></td>
+                    <td class="num"><strong style="color:var(--accent)">${esc(fmtMoney(sc(r.rothConversion)))}</strong></td>
+                    <td><span class="badge ${r.irmaaTier > 0 ? 'badge-amber' : 'badge-green'}">Tier ${r.irmaaTier}</span></td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const pickRoth = (newPolicy) => {
+    const oldPolicy = store.activePlan.strategy.rothPolicy;
+    if (!newPolicy || newPolicy === oldPolicy) return;
+    const policyName = ROTH_POLICIES.find((p) => p.id === newPolicy)?.name || newPolicy;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => { p.strategy.rothPolicy = newPolicy; });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'rothPolicy',
+      params: { newPolicy, policyName },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => store.mutateActivePlan((p) => { p.strategy.rothPolicy = oldPolicy; }),
+    });
+  };
+
+  root.querySelector('#btn-apply-rec-roth')?.addEventListener('click', () => pickRoth(cmp.recommended.id));
+  root.querySelectorAll('[data-pick-roth]').forEach((btn) => {
+    btn.addEventListener('click', () => pickRoth(btn.getAttribute('data-pick-roth')));
+  });
+  root.querySelector('#roth-tax-source')?.addEventListener('change', (e) => {
+    const newVal = e.target.value;
+    const oldVal = store.activePlan.strategy.rothTaxSource;
+    if (newVal === oldVal) return;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => { p.strategy.rothTaxSource = newVal; });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'rothTaxSource',
+      params: { value: newVal },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => store.mutateActivePlan((p) => { p.strategy.rothTaxSource = oldVal; }),
+    });
+  });
+  root.querySelector('#roth-irmaa-buf')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.irmaaBuffer = parseFloat(e.target.value) || 0; });
+  });
+  root.querySelector('#roth-start')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.rothStartAge = parseInt(e.target.value, 10) || 60; });
+  });
+  root.querySelector('#roth-end')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.rothEndAge = parseInt(e.target.value, 10) || 74; });
+  });
+  root.querySelector('#roth-qcd')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.qcdAnnual = parseFloat(e.target.value) || 0; });
+  });
+}

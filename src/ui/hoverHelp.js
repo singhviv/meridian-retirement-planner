@@ -1,0 +1,926 @@
+import { esc, fmtCompact, fmtMoney, displayAmount } from './format.js';
+import { getDemoVideoForView, DEMO_VIDEOS } from '../data/demoVideos.js';
+import { getOperatingExpenseTotal } from '../data/defaults.js';
+import { runHistoricalCrashStressTests } from '../engine/monteCarlo.js';
+import { analyzeWidowTaxTrap, ROTH_POLICIES, WITHDRAWAL_METHODS } from '../engine/optimizers.js';
+
+function hhAmt(realVal, inflFactor, dm) {
+  return displayAmount(realVal || 0, inflFactor || 1, dm || 'today');
+}
+
+function hhBaseSpend(plan) {
+  return (plan?.expenses?.buckets || []).reduce((acc, b) => {
+    const val =
+      b.syncedToPrimary && plan?.realEstate?.primary?.syncToPrimary !== false && plan?.realEstate?.primary?.syncToHousingBucket
+        ? getOperatingExpenseTotal(plan.realEstate.primary.expenseBreakdown)
+        : Number(b.annual) || 0;
+    return acc + val;
+  }, 0);
+}
+
+// Universal 5-Layer Hover Help Engine covering every tab, KPI, chart, topbar control, sidebar item,
+// plus intelligent contextual fallback for ANY form field, slider, table, or card across all tabs.
+const HELP_CATALOG = {
+  'kpi-success': {
+    title: 'Monte Carlo Readiness',
+    category: 'Monte Carlo',
+    tldr: 'Percentage of 500 correlated market simulations where your spendable portfolio lasts through your longevity age.',
+    meaning: 'Tests 500 random sequence-of-returns paths (including bear markets right after retirement and inflation spikes) instead of assuming smooth average returns.',
+    rules: 'Healthy target is 85%–95%. Below 80% suggests testing 1–2 extra working years, Guyton-Klinger Guardrails, or lower discretionary spending.',
+    basis: 'runMonteCarlo(500) · monteCarlo.js',
+    demoKey: 'overview',
+    status(ctx) {
+      const rate = ctx.mc?.successRate ?? 0;
+      if (rate >= 90) return { level: 'green', label: `${rate}% Strong`, why: 'Your plan survives ≥90% of simulated market sequences with healthy margin.' };
+      if (rate >= 75) return { level: 'amber', label: `${rate}% Watch`, why: 'Succeeds in most paths but stays sensitive to early bear markets or stagflation.' };
+      return { level: 'red', label: `${rate}% High Risk`, why: 'Significant depletion risk — drag Quick What-If sliders to improve resilience.' };
+    },
+    breakdown(ctx) {
+      const mc = ctx.mc;
+      const plan = ctx.plan;
+      const sum = mc?.base?.summary;
+      if (!mc || !plan || !sum) return null;
+      const dm = ctx.dollarMode || 'today';
+      const inflEnd = sum.finalInflFactor || 1;
+      const passed = Math.round(((mc.successRate || 0) / 100) * (mc.trials || 500));
+      const p = plan.household.primary;
+      const s = plan.household.spouse;
+      const retStr = plan.household.includeSpouse
+        ? `${p.name || 'Primary'} ${p.retireAge} / ${s?.name || 'Spouse'} ${s?.retireAge}`
+        : `Age ${p.retireAge}`;
+      const rothName = ROTH_POLICIES.find((r) => r.id === plan.strategy.rothPolicy)?.name || plan.strategy.rothPolicy;
+      const wdName = WITHDRAWAL_METHODS.find((w) => w.id === plan.strategy.withdrawalMethod)?.name || plan.strategy.withdrawalMethod;
+      return {
+        tag: `${mc.trials || 500} Trials · ${dm === 'today' ? "Today's $" : 'Future $'}`,
+        rows: [
+          { label: `Surviving Trials (to Age ${sum.finalAge})`, value: `${passed} / ${mc.trials || 500} (${mc.successRate}%)` },
+          { label: 'Retirement Ages', value: retStr },
+          { label: 'Annual Base Spending', value: `${fmtMoney(hhBaseSpend(plan))}/yr` },
+          { label: 'Target Retirement Equities', value: `${plan.portfolio.targetEquityPct}%` },
+          { label: 'Roth / Withdrawal Policy', value: `${rothName.split('(')[0].trim()} · ${wdName.split(' ')[0]}`, cls: 'sub' },
+          { label: 'P10 Stress Floor (Bottom 10%)', value: fmtCompact(hhAmt(mc.p10EndingReal, inflEnd, dm)), cls: 'total' },
+        ],
+        notes: [
+          { text: 'Measures spendable financial accounts only (Pre-Tax, Roth, Brokerage, Cash, HSA) — excludes home & rental equity.', ok: false },
+        ],
+      };
+    },
+  },
+  'kpi-ending': {
+    title: 'Median Ending Portfolio & P10 Floor',
+    category: 'Monte Carlo',
+    tldr: 'Projected investable balance remaining at your longevity age in median (P50) and bottom-decile stress (P10) markets.',
+    meaning: 'P50 shows your middle trajectory across 500 volatile trials; P10 shows what remains under bottom-10% bad market luck.',
+    rules: 'Healthy plan: P10 (lower edge) stays comfortably above $0 through your full longevity horizon.',
+    basis: 'runMonteCarlo() · monteCarlo.js',
+    demoKey: 'overview',
+    status(ctx) {
+      const p10 = ctx.mc?.p10EndingReal ?? 0;
+      if (p10 >= 500000) return { level: 'green', label: 'Resilient Floor', why: `Even at the 10th percentile, ${fmtCompact(p10)} remains.` };
+      if (p10 > 0) return { level: 'amber', label: 'Modest Cushion', why: `P10 stays positive (${fmtCompact(p10)}), offering limited late-life LTC buffer.` };
+      return { level: 'red', label: 'P10 Floor $0', why: 'Bottom-decile market paths exhaust spendable portfolio before final age.' };
+    },
+    breakdown(ctx) {
+      const mc = ctx.mc;
+      const sum = mc?.base?.summary;
+      if (!mc || !sum) return null;
+      const dm = ctx.dollarMode || 'today';
+      const inflEnd = sum.finalInflFactor || 1;
+      const nonSpendableReal = (sum.endingPrimaryEquityReal || 0) + (sum.endingRentalEquityReal || 0) + (sum.endingEarmarkedReal || 0);
+      const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal;
+      return {
+        tag: `Age ${sum.finalAge} (${sum.finalYear}) · ${dm === 'today' ? "Today's $" : 'Future $'}`,
+        rows: [
+          { label: 'P90 Optimistic (Top 10% Markets)', value: fmtCompact(hhAmt(mc.p90EndingReal, inflEnd, dm)) },
+          { label: 'P50 Median Ending (Spendable)', value: fmtCompact(hhAmt(mc.medianEndingReal, inflEnd, dm)), cls: 'total' },
+          { label: 'P10 Stress Floor (Bottom 10%)', value: fmtCompact(hhAmt(mc.p10EndingReal, inflEnd, dm)) },
+          { label: 'Deterministic Base Spendable', value: fmtCompact(hhAmt(sum.endingPortfolioReal, inflEnd, dm)), cls: 'sub' },
+          { label: 'Excluded Real Estate + Earmarked', value: fmtCompact(hhAmt(nonSpendableReal, inflEnd, dm)), cls: 'sub' },
+        ],
+        notes: [
+          { text: `✓ Already net of all living expenses, healthcare, and ${fmtCompact(lifeTax)} in lifetime taxes + IRMAA.`, ok: true },
+          { text: 'ℹ Volatility drag lowers the Monte Carlo P50 median relative to smooth deterministic base compounding.', ok: false },
+        ],
+      };
+    },
+  },
+  'kpi-taxes': {
+    title: 'Lifetime Taxes & Medicare IRMAA',
+    category: '2026 IRS Tax',
+    tldr: 'Cumulative federal ordinary tax, stacked LTCG, 3.8% NIIT, state income tax, and 2-year lookback Medicare IRMAA surcharges.',
+    meaning: 'Large Pre-Tax IRAs can trigger RMDs at age 73–75 that push MAGI into higher brackets and steep Medicare IRMAA cliffs.',
+    rules: '2026 MFJ Tier 1 IRMAA cliff begins at $218,000 MAGI ($109,000 Single) using MAGI from 2 years prior (starting at age 63).',
+    basis: 'computeAnnualTaxes() · taxEngine.js',
+    demoKey: 'roth',
+    status(ctx) {
+      const yrs = ctx.mc?.base?.summary?.irmaaYears ?? 0;
+      if (yrs <= 2) return { level: 'green', label: `${yrs} IRMAA Yrs`, why: 'Minimal or zero Medicare IRMAA surcharge exposure across your retirement.' };
+      if (yrs <= 10) return { level: 'amber', label: `${yrs} IRMAA Yrs`, why: 'Moderate IRMAA exposure — test capping Roth conversions under Tier 1.' };
+      return { level: 'red', label: `${yrs} IRMAA Yrs`, why: 'Frequent IRMAA cliffs triggered. Consider early-gap Roth conversions or QCDs at 70½.' };
+    },
+    breakdown(ctx) {
+      const sum = ctx.mc?.base?.summary;
+      if (!sum) return null;
+      const dm = ctx.dollarMode || 'today';
+      const fed = dm === 'today' ? sum.lifetimeFedTaxReal : sum.lifetimeFedTaxNominal;
+      const st = dm === 'today' ? sum.lifetimeStateTaxReal : sum.lifetimeStateTaxNominal;
+      const irmaa = dm === 'today' ? sum.lifetimeIrmaaReal : sum.lifetimeIrmaaNominal;
+      const tot = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal;
+      const rothConv = hhAmt(sum.totalRothConvertedReal, (sum.finalInflFactor || 1) * 0.55, dm);
+      return {
+        tag: `Through Age ${sum.finalAge} · ${dm === 'today' ? "Today's $" : 'Future $'}`,
+        rows: [
+          { label: 'Federal Income, LTCG & NIIT', value: fmtCompact(fed) },
+          { label: 'State Income Tax', value: fmtCompact(st) },
+          { label: `Medicare IRMAA Surcharges (${sum.irmaaYears} yrs)`, value: fmtCompact(irmaa) },
+          { label: 'Total Lifetime Taxes + IRMAA', value: fmtCompact(tot), cls: 'total' },
+          { label: 'Cumulative Roth Conversions Executed', value: fmtCompact(rothConv), cls: 'sub' },
+        ],
+        notes: [
+          { text: '✓ Deducted year-by-year from income & portfolio before computing Ending Portfolio and Heir After-Tax Legacy.', ok: true },
+          { text: 'Matches the endpoint of the red Cumulative Taxes + IRMAA curve on the Fan Chart.', ok: false },
+        ],
+      };
+    },
+  },
+  'kpi-legacy': {
+    title: 'Heir After-Tax Legacy (SECURE 2.0)',
+    category: 'Estate & Legacy',
+    tldr: 'What dependents actually keep after taxes under the SECURE 2.0 10-year inherited IRA rule and step-up in basis.',
+    meaning: 'Non-spouse heirs must drain Pre-Tax IRAs within 10 years at their marginal rate, while Roth grows 10 years tax-free and Brokerage/Real Estate step up in cost basis.',
+    rules: 'SECURE 2.0 10-year rule applies to inherited Pre-Tax IRAs & HSAs; Roth IRAs remain 100% federal tax-free.',
+    basis: (ctx) =>
+      `heirAfterTax · ${Math.round((ctx.plan?.household?.heirMarginalRate || 0.32) * 100)}% heir rate · simulation.js`,
+    demoKey: 'roth',
+    status(ctx) {
+      const pct = ctx.mc?.base?.summary?.heirTaxFreeSharePct ?? 0;
+      if (pct >= 75) return { level: 'green', label: `${pct}% Tax-Free`, why: 'Most of your estate transfers tax-free or with stepped-up cost basis.' };
+      if (pct >= 50) return { level: 'amber', label: `${pct}% Tax-Free`, why: 'Meaningful Pre-Tax IRA balance remains — Roth conversions can boost heir wealth.' };
+      return { level: 'red', label: `${pct}% Tax-Free`, why: 'Heavy Pre-Tax IRA share exposes heirs to large SECURE 2.0 taxes.' };
+    },
+    breakdown(ctx) {
+      const mc = ctx.mc;
+      const sum = mc?.base?.summary;
+      if (!mc || !sum) return null;
+      const dm = ctx.dollarMode || 'today';
+      const inflEnd = sum.finalInflFactor || 1;
+      const ratePct = sum.heirTaxRatePct ?? Math.round((ctx.plan?.household?.heirMarginalRate || 0.32) * 100);
+      const roth = hhAmt(sum.endingRothReal, inflEnd, dm);
+      const brokCash = hhAmt((sum.endingBrokerageReal || 0) + (sum.endingCashReal || 0), inflEnd, dm);
+      const preTaxGross = hhAmt(sum.endingPreTaxReal, inflEnd, dm);
+      const preTaxNet = hhAmt(sum.heirPreTaxAfterTaxReal, inflEnd, dm);
+      const preTaxTax = hhAmt(sum.heirPreTaxTaxPaidReal, inflEnd, dm);
+      const hsaGross = hhAmt(sum.endingHsaReal, inflEnd, dm);
+      const hsaNet = hhAmt(sum.heirHsaAfterTaxReal, inflEnd, dm);
+      const earmarked = hhAmt(sum.endingEarmarkedReal, inflEnd, dm);
+      const primEq = hhAmt(sum.endingPrimaryEquityReal, inflEnd, dm);
+      const rentEq = hhAmt(sum.endingRentalEquityReal, inflEnd, dm);
+      const totalHeir = hhAmt(sum.heirAfterTaxReal, inflEnd, dm);
+      const baseSpend = hhAmt(sum.endingPortfolioReal, inflEnd, dm);
+      const nonSpend = primEq + rentEq + earmarked;
+      const mcP50 = hhAmt(mc.medianEndingReal, inflEnd, dm);
+      const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal;
+      const lifeIrmaa = dm === 'today' ? sum.lifetimeIrmaaReal : sum.lifetimeIrmaaNominal;
+
+      const rows = [
+        { label: 'Roth IRA (100% federal tax-free)', value: fmtCompact(roth) },
+        { label: 'Brokerage & Cash (stepped-up basis)', value: fmtCompact(brokCash) },
+      ];
+      if (preTaxGross > 0) {
+        rows.push({
+          label: `Pre-Tax IRA (net of ${ratePct}% heir tax: −${fmtCompact(preTaxTax)})`,
+          value: fmtCompact(preTaxNet),
+        });
+      } else {
+        rows.push({ label: `Pre-Tax IRA (drained · $0 heir tax @ ${ratePct}%)`, value: '$0', cls: 'sub' });
+      }
+      if (hsaGross > 0) {
+        rows.push({ label: `HSA (net of ${ratePct}% heir tax)`, value: fmtCompact(hsaNet) });
+      }
+      if (earmarked > 0) {
+        rows.push({ label: 'Earmarked / 529 Accounts', value: fmtCompact(earmarked) });
+      }
+      if (primEq > 0) {
+        rows.push({ label: 'Primary Home Equity (stepped-up basis)', value: fmtCompact(primEq) });
+      }
+      if (rentEq > 0) {
+        rows.push({ label: 'Rental Properties Equity (stepped-up basis)', value: fmtCompact(rentEq) });
+      }
+      rows.push({ label: `Heir After-Tax Legacy (Age ${sum.finalAge})`, value: fmtCompact(totalHeir), cls: 'total' });
+
+      return {
+        tag: `Age ${sum.finalAge} (${sum.finalYear}) · ${dm === 'today' ? "Today's $" : 'Future $'}`,
+        rows,
+        notes: [
+          {
+            text: `✓ Fully after paying ${fmtCompact(lifeTax)} in lifetime taxes + IRMAA (incl. ${fmtCompact(lifeIrmaa)} IRMAA) during retirement.`,
+            ok: true,
+          },
+          {
+            text: `ℹ Computed on the deterministic base path (${fmtCompact(baseSpend)} spendable + ${fmtCompact(nonSpend)} real estate/earmarked), vs. ${fmtCompact(mcP50)} Monte Carlo P50 spendable median.`,
+            ok: false,
+          },
+          {
+            text: 'ℹ 100% tax-free / stepped-up means $0 heir income or capital-gains tax on inherited balances; excludes federal estate tax (above exemption) & property sale commissions.',
+            ok: false,
+          },
+        ],
+      };
+    },
+  },
+  'chart-fan': {
+    title: 'Monte Carlo Percentile Fan Chart & Lifetime Taxes',
+    category: 'Monte Carlo',
+    tldr: 'Visualizes 500 correlated futures (P10–P90), dual spouse retirement markers, and a dynamic red Cumulative Lifetime Taxes + IRMAA trajectory.',
+    meaning: 'The green central line tracks median portfolio wealth (P50), while the red curve shows cumulative federal/state taxes + IRMAA reacting in real time to Roth conversion, withdrawal, retirement age, and relocation choices.',
+    rules: 'Healthy plan: P10 (lower dashed edge) stays comfortably above $0 through longevity while Roth conversions bend the red cumulative tax line downward in later RMD years.',
+    basis: 'renderFanChart() · monteCarlo.js',
+    demoKey: 'overview',
+    breakdown(ctx) {
+      const mc = ctx.mc;
+      const sum = mc?.base?.summary;
+      if (!mc || !sum) return null;
+      const dm = ctx.dollarMode || 'today';
+      const inflEnd = sum.finalInflFactor || 1;
+      const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal;
+      return {
+        tag: `${dm === 'today' ? "Today's $" : 'Future $'}`,
+        rows: [
+          { label: 'Starting Spendable Portfolio', value: fmtCompact(mc.startSpendable || 0) },
+          { label: `P50 Median at Age ${sum.finalAge}`, value: fmtCompact(hhAmt(mc.medianEndingReal, inflEnd, dm)) },
+          { label: `P10 Stress Floor at Age ${sum.finalAge}`, value: fmtCompact(hhAmt(mc.p10EndingReal, inflEnd, dm)) },
+          { label: 'Red Line (Cumulative Taxes + IRMAA)', value: fmtCompact(lifeTax), cls: 'total' },
+        ],
+      };
+    },
+  },
+  'card-whatif': {
+    title: 'Quick What-If Sandbox',
+    category: 'Interactive Levers',
+    tldr: 'Drag independent primary and spouse retirement ages, base spending, equity mix, Roth policy, or withdrawal rules for instant Monte Carlo feedback.',
+    meaning: 'Each spouse’s retirement age knob updates independently and immediately recalculates salaries, contributions, dual chart markers, cumulative lifetime taxes, all 500 trials, and crash stress tests.',
+    rules: 'Use Scenarios to clone a branch before testing aggressive changes you want to compare side by side.',
+    basis: 'mutateActivePlan() · overviewView.js',
+    demoKey: 'overview',
+  },
+  'card-crashes': {
+    title: 'Historical Crash Stress Tester',
+    category: 'Sequence Risk',
+    tldr: 'Interactive replay of retirement day 1 directly into 1929 Great Depression, 1966 Stagflation, 2000 Lost Decade, and 2022 Dual Drawdown.',
+    meaning: 'Hover any year along the chart to see a live crosshair, highlighted curve markers, and exact portfolio balances for all four bear-market eras side by side.',
+    rules: '1966–1981 Stagflation is historically the deadliest sequence for retirees due to compounding inflation on flat real returns.',
+    basis: 'runHistoricalCrashStressTests() · renderHistoricalCrashChart()',
+    demoKey: 'overview',
+    breakdown(ctx) {
+      if (!ctx.plan || !ctx.mc?.base?.summary) return null;
+      const dm = ctx.dollarMode || 'today';
+      const inflEnd = ctx.mc.base.summary.finalInflFactor || 1;
+      const pName = (ctx.plan.household.primary?.name || 'Primary').trim();
+      const hasSpouse = !!ctx.plan.household.includeSpouse;
+      const sName = (ctx.plan.household.spouse?.name || 'Spouse').trim();
+      const crashes = runHistoricalCrashStressTests(ctx.plan);
+      const survivedCount = crashes.filter((c) => c.survived).length;
+      return {
+        tag: `${survivedCount} / 4 Survive · ${dm === 'today' ? "Today's $" : 'Future $'}`,
+        rows: crashes.map((c) => {
+          const depLbl =
+            hasSpouse && c.depletedSpouseAge != null
+              ? `${pName} ${c.depletedAge} / ${sName} ${c.depletedSpouseAge}`
+              : `${pName} ${c.depletedAge}`;
+          return {
+            label: c.name,
+            value: c.survived
+              ? `Survives (${fmtCompact(hhAmt(c.endingPortfolioReal, inflEnd, dm))})`
+              : `Depletes @ ${depLbl}`,
+          };
+        }),
+      };
+    },
+  },
+  'card-widow': {
+    title: "Widow's Tax Trap Stress Test",
+    category: 'Survivor Planning',
+    tldr: 'Models early loss of one spouse shifting filing status from MFJ to Single while RMDs persist and smaller SS ends.',
+    meaning: 'Single tax brackets and Medicare IRMAA thresholds are cut in half, often spiking taxes dramatically on surviving spouses.',
+    rules: 'Proactive MFJ Roth conversions during early retirement reduce Pre-Tax balances while brackets are twice as wide.',
+    basis: 'analyzeWidowTaxTrap() · optimizers.js',
+    demoKey: 'overview',
+    breakdown(ctx) {
+      if (!ctx.plan || !ctx.mc?.base) return null;
+      const w = analyzeWidowTaxTrap(ctx.plan, ctx.mc.base);
+      if (!w.applicable) return null;
+      return {
+        tag: `Stress @ ${w.primaryName} Age ${w.stressAge} · Today's $`,
+        rows: [
+          { label: 'Baseline Couple Taxes + IRMAA', value: fmtCompact(w.baseTaxesReal) },
+          { label: 'Survivor Taxes + IRMAA', value: fmtCompact(w.widowTaxesReal) },
+          { label: "Widow's Tax Trap Impact", value: `${w.taxDeltaReal >= 0 ? '+' : ''}${fmtCompact(w.taxDeltaReal)}`, cls: 'total' },
+          { label: 'Survivor Ending Portfolio', value: fmtCompact(w.widowEndingReal) },
+        ],
+      };
+    },
+  },
+  'topbar-scenario': {
+    title: 'Active Scenario Selector',
+    category: 'Scenarios',
+    tldr: 'Switch instantly between your base plan and parallel what-if branches from any screen.',
+    meaning: 'All charts, optimizers, Sankey flows, and Snapshot summaries immediately reflect whichever scenario is selected here.',
+    rules: 'Every scenario is auto-saved privately to your cloud vault.',
+    basis: 'setActiveScenario() · state.js',
+    demoKey: 'scenarios',
+  },
+  'topbar-shortlink': {
+    title: 'Meridian App Short Link',
+    category: 'Quick Access',
+    tldr: 'Permanent easy-to-remember shortcut (your deployed Meridian URL) visible across every workspace tab.',
+    meaning: 'Bookmark this link on desktop or open it in iPhone Safari → Share → Add to Home Screen for full-screen mobile PWA access.',
+    rules: 'Always requires your owner-only Google Sign-In before any financial data loads.',
+    basis: 'SHORT_APP_URL · demoVideos.js',
+    demoKey: 'overview',
+  },
+  'topbar-save': {
+    title: 'Private Cloud Auto-Save',
+    category: 'Privacy & Sync',
+    tldr: 'Backs up every keystroke locally for instant crash recovery and syncs silently to Firestore after 2.5 seconds of inactivity.',
+    meaning: 'Your scenarios sync live between desktop and iPhone PWA with zero bank account linking and zero cursor interruption.',
+    rules: 'Locked exclusively to your your personal signed-in Google account (isolated per user) via strict Firestore RBAC rules.',
+    basis: 'flushPendingSaves() · state.js',
+    demoKey: 'overview',
+  },
+  'topbar-dollars': {
+    title: "Today's $ vs. Future $ Toggle",
+    category: 'Currency Basis',
+    tldr: "Switch every dollar figure between inflation-adjusted purchasing power (Today's $) and future nominal dollars (Future $).",
+    meaning: "Today's $ shows future wealth in familiar 2026 purchasing power; Future $ matches actual future bank and tax return figures.",
+    rules: 'Federal brackets & IRMAA index with CPI; NIIT ($250k) and SS provisional tiers ($32k/$44k) remain statutorily unindexed.',
+    basis: 'displayAmount() · format.js',
+    demoKey: 'cashflow',
+  },
+  'topbar-hoverhelp': {
+    title: '5-Layer Hover Help Mode',
+    category: 'Explainability',
+    tldr: 'Toggle universal contextual help across every KPI, chart, tab, form field, and optimizer (shortcut: press ?).',
+    meaning: 'Highlights every explainable element with a ? badge and reveals TL;DR, live status, IRS rules, model basis, and narrated demo links.',
+    rules: 'Move your cursor directly into any tooltip within 220ms to click its Watch Narrated Demo button.',
+    basis: 'initHoverHelp() · hoverHelp.js',
+    demoKey: 'overview',
+  },
+  'topbar-backup': {
+    title: 'Save / Load JSON Backup',
+    category: 'Portability',
+    tldr: 'Export a portable offline JSON snapshot of all your scenarios or restore from a previous backup anytime.',
+    meaning: 'Gives you full data ownership in addition to automatic private cloud syncing.',
+    rules: 'JSON exports stay strictly on your local device unless you choose to move them.',
+    basis: 'exportJsonBackup() · state.js',
+    demoKey: 'overview',
+  },
+  'topbar-snapshot': {
+    title: 'One-Page Executive Snapshot',
+    category: 'Reporting',
+    tldr: 'Generates a print-ready 1-page executive summary of readiness, tax buckets, strategic recommendations, and next 5 dates.',
+    meaning: 'Ideal for saving a crisp PDF archive or sharing a summary with your spouse, CPA, or fee-only planner.',
+    rules: 'Formatted with dedicated print styles to fit cleanly on a single page.',
+    basis: 'renderSnapshotBody() · snapshotView.js',
+    demoKey: 'overview',
+  },
+  'topbar-theme': {
+    title: 'Light & Dark Theme Toggle',
+    category: 'Workspace',
+    tldr: 'Switch between warm alabaster light mode and calm slate dark mode; preference syncs to your account.',
+    meaning: 'Every SVG chart, table, and Hover Help card adapts automatically for comfortable reading day or night.',
+    rules: 'Saved to your private userSettings document.',
+    basis: 'toggleTheme() · state.js',
+    demoKey: 'overview',
+  },
+  'nav-overview': {
+    title: 'Overview Dashboard',
+    category: 'Plan & Forecast',
+    tldr: 'Executive summary of Monte Carlo readiness, P10–P90 fan chart, quick what-if sliders, crash stress tests, and Widow Tax Trap.',
+    meaning: 'Your command center to check overall plan health and test high-level levers in real time.',
+    rules: 'Combines 500 correlated market trials with 4 historical bear-market replays.',
+    basis: 'renderOverviewView() · overviewView.js',
+    demoKey: 'overview',
+  },
+  'nav-plan': {
+    title: 'Your Financial Plan (5 Tabs)',
+    category: 'Plan Inputs',
+    tldr: 'Enter household ages, state relocation, synced rental/passive income, expense smile, core + custom investment buckets, and real estate.',
+    meaning: 'All personal inputs live in 5 progressive tabs with zero bank account linking required.',
+    rules: 'DOB automatically sets SECURE 2.0 RMD age (73 or 75) and Medicare/SS statutory milestones.',
+    basis: 'renderPlanView() · planView.js',
+    demoKey: 'plan_setup',
+  },
+  'nav-cashflow': {
+    title: 'Cash Flow & Tax Ledger',
+    category: 'Cash Flow',
+    tldr: 'Slide any future age to inspect exact dollar flows in the Sankey diagram, lifetime stacked bars, and CSV tax ledger.',
+    meaning: 'Traces every inflow (Salaries, Net Rental, Passive, SS, Pre-Tax/RMD, Brokerage, Roth/HSA) into spending, healthcare, IRMAA, and taxes.',
+    rules: 'Click any row in the ledger table to jump the Sankey diagram directly to that year.',
+    basis: 'renderCashFlowView() · cashFlowView.js',
+    demoKey: 'cashflow',
+  },
+  'nav-roth': {
+    title: 'Roth Conversion & Tax Map',
+    category: 'Roth Strategy',
+    tldr: 'Compare 6 multi-year Roth strategies side by side across taxes, 2-year Medicare IRMAA cliffs, and SECURE 2.0 heir wealth.',
+    meaning: 'Runs the 3-step conversion headroom audit and compares paying taxes from Taxable Brokerage vs. IRA withholding.',
+    rules: 'Paying conversion tax from Brokerage compounds significantly more tax-free wealth inside Roth.',
+    basis: 'compareRothPolicies() · rothView.js',
+    demoKey: 'roth',
+  },
+  'nav-withdrawals': {
+    title: 'Withdrawals, Mix & Social Security',
+    category: 'Portfolio & SS',
+    tldr: 'Compare 4 downturn-resilient withdrawal rules, Asset Location tax-alpha, Bond Tent glide path, and 9×9 SS claiming heatmap.',
+    meaning: 'Coordinates tax-smart withdrawals, optimal bond/equity placement across buckets, and couple Social Security timing.',
+    rules: 'Delaying Social Security from 67 to 70 earns +8%/yr (+24% permanently) and maximizes the 100% survivor benefit.',
+    basis: 'renderWithdrawalsView() · withdrawalsView.js',
+    demoKey: 'withdrawals',
+  },
+  'nav-medicare': {
+    title: 'Medicare Bridge & Long-Term Care',
+    category: 'Healthcare & LTC',
+    tldr: 'Compare pre-65 ACA, COBRA, and spouse plans against the 400% FPL cliff and stress-test a 3-year state-adjusted LTC shock.',
+    meaning: 'Covers early-retirement healthcare gaps before age 65 and late-life nursing care risk with a 35% living-expense offset.',
+    rules: '2026 FPL is $15,650 + $5,500/person. Stop HSA contributions 6 months prior to Medicare Part A (age 64.5).',
+    basis: 'renderMedicareLtcView() · medicareLtcView.js',
+    demoKey: 'medicare',
+  },
+  'nav-alerts': {
+    title: 'Alerts & Key Retirement Dates',
+    category: 'Milestones',
+    tldr: 'Auto-computed statutory deadlines (Medicare IEP, IRMAA age 63, HSA cutoff, QCDs, RMDs, mortgage payoffs) with .ics export.',
+    meaning: 'Exports standard RFC 5545 calendar events pre-loaded with 90-day and 30-day reminders for Apple and Google Calendar.',
+    rules: 'Every financed primary or rental property automatically adds a mortgage payoff milestone.',
+    basis: 'computeMilestones() · milestones.js',
+    demoKey: 'alerts',
+  },
+  'nav-scenarios': {
+    title: 'Multi-Scenario Sandbox',
+    category: 'Scenarios',
+    tldr: 'Branch parallel what-if plans via 1-click templates or plain English prompts and compare all metrics side by side.',
+    meaning: 'Includes a 100% local Natural-Language parser across 16 retirement, state-tax, spending, Roth, real estate, and LTC levers.',
+    rules: 'Clone your plan freely without risking changes to your Base Retirement Plan.',
+    basis: 'parseNaturalLanguageScenario() · scenariosView.js',
+    demoKey: 'scenarios',
+  },
+  // Plan Tab Specific Help
+  'tab-household': {
+    title: 'Tab 1: Household & Location',
+    category: 'Plan Setup',
+    tldr: 'Configure current & retirement US state, filing status, dates of birth, retirement/longevity ages, and dependents.',
+    meaning: 'Drives 50-state tax exemptions, retirement relocation savings, SECURE 2.0 RMD start ages, and ACA household size.',
+    rules: 'Born 1960 or later → RMD age 75; born 1951–1959 → RMD age 73.',
+    basis: 'renderHouseholdTab() · planView.js',
+    demoKey: 'plan_setup',
+  },
+  'tab-income': {
+    title: 'Tab 2: Income & Social Security',
+    category: 'Income & SS',
+    tldr: 'Manage two-way synced rental income, custom passive streams (Ordinary/LTCG/Tax-Free), salaries, savings, and Social Security.',
+    meaning: 'Rental rows stay locked with Tab 5 so rent and carrying costs are never double-counted.',
+    rules: 'Social Security FRA benefits adjust automatically from -30% at age 62 to +24% at age 70.',
+    basis: 'renderIncomeTab() · planView.js',
+    demoKey: 'plan_setup',
+  },
+  'tab-expenses': {
+    title: 'Tab 3: Expenses & Aging',
+    category: 'Spending',
+    tldr: 'Customize Essential vs. Discretionary spending buckets, Spending Smile aging curve, inflation rates, and one-time events.',
+    meaning: 'Housing syncs automatically to Tab 5 Primary Residence operating costs while Mortgage P&I amortizes separately until payoff.',
+    rules: 'Spending Smile models higher early Go-Go travel (1.05×) tapering to 0.86× mid/late retirement while healthcare inflates separately.',
+    basis: 'renderExpensesTab() · planView.js',
+    demoKey: 'plan_setup',
+  },
+  'tab-accounts': {
+    title: 'Tab 4: Accounts, Custom Buckets & Mix',
+    category: 'Investments',
+    tldr: 'Enter 5 core lump-sum tax buckets, add custom buckets (529, RSUs, NQDC, Crypto, I-Bonds), assign owners, and set Bond Tent.',
+    meaning: 'Spendable custom buckets join Monte Carlo & Roth optimizers; Earmarked buckets (like 529s) compound in Net Worth without being spent.',
+    rules: '5-Year Bond Tent temporarily shifts +15% into bonds around retirement to defend against sequence-of-returns crashes.',
+    basis: 'getEffectiveAccounts() · defaults.js',
+    demoKey: 'plan_accounts',
+  },
+  'tab-realestate': {
+    title: 'Tab 5: Home & Rental Properties',
+    category: 'Real Estate',
+    tldr: 'Track Primary Residence and multiple rentals with live Zillow Zestimate lookup, purchase basis, and 7-line itemized expenses.',
+    meaning: 'Fixed nominal Mortgage P&I drops to $0 at payoff year; optional downsize or rental sale models capital gains from purchase price.',
+    rules: 'Primary home exclusion shields up to $500k MFJ ($250k Single) of capital gain on downsizing.',
+    basis: 'getRentalNetCashFlow() · defaults.js',
+    demoKey: 'plan_realestate',
+  },
+  // Sub-section cards across views
+  'card-sankey': {
+    title: 'Interactive Single-Year Sankey',
+    category: 'Cash Flow',
+    tldr: 'Drag the age slider to trace every dollar from income & account withdrawals into spending, healthcare, IRMAA, and taxes.',
+    meaning: 'Hover any ribbon to see its exact dollar value and percentage share of that year’s household cash pool.',
+    rules: 'Highlights marginal federal bracket, active IRMAA tier, and planned Roth conversion for the selected age.',
+    basis: 'renderSankeyChart() · svgCharts.js',
+    demoKey: 'cashflow',
+  },
+  'card-stacked-cf': {
+    title: 'Lifetime Income & Withdrawal Mix',
+    category: 'Cash Flow',
+    tldr: 'Visualizes how Salaries, Rental/Passive, Social Security, Pre-Tax/RMD, Brokerage, and Roth fund every year of life.',
+    meaning: 'The dashed line tracks total living outflows plus taxes so you can spot surplus working years and RMD peaks.',
+    rules: 'Rental & Passive income is displayed as its own dedicated series for clear retirement coverage visibility.',
+    basis: 'renderStackedCashFlowChart() · svgCharts.js',
+    demoKey: 'cashflow',
+  },
+  'card-roth-table': {
+    title: '6-Policy Roth Conversion Comparison',
+    category: 'Roth Strategy',
+    tldr: 'Compares No Conversions, Fill 12%, Fill 22% (IRMAA Tier 1 Cap & Full), and Fill 24% (IRMAA Tier 2 Cap & Full).',
+    meaning: 'Balances lifetime tax drag, Medicare IRMAA surcharge years, and SECURE 2.0 heir after-tax legacy.',
+    rules: 'Click Apply Recommended or Select on any row to adopt that policy across your entire plan.',
+    basis: 'compareRothPolicies() · optimizers.js',
+    demoKey: 'roth',
+    breakdown(ctx) {
+      const sum = ctx.mc?.base?.summary;
+      const plan = ctx.plan;
+      if (!sum || !plan) return null;
+      const dm = ctx.dollarMode || 'today';
+      const inflEnd = sum.finalInflFactor || 1;
+      const rothName = ROTH_POLICIES.find((r) => r.id === plan.strategy.rothPolicy)?.name || plan.strategy.rothPolicy;
+      const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal;
+      return {
+        tag: `Active Policy · ${dm === 'today' ? "Today's $" : 'Future $'}`,
+        rows: [
+          { label: 'Selected Policy', value: rothName.split('(')[0].trim() },
+          { label: 'Total Roth Converted', value: fmtCompact(hhAmt(sum.totalRothConvertedReal, inflEnd * 0.55, dm)) },
+          { label: `Ending Roth / Pre-Tax (Age ${sum.finalAge})`, value: `${fmtCompact(hhAmt(sum.endingRothReal, inflEnd, dm))} / ${fmtCompact(hhAmt(sum.endingPreTaxReal, inflEnd, dm))}` },
+          { label: 'Lifetime Taxes + IRMAA', value: fmtCompact(lifeTax) },
+          { label: 'Heir After-Tax Legacy', value: fmtCompact(hhAmt(sum.heirAfterTaxReal, inflEnd, dm)), cls: 'total' },
+        ],
+      };
+    },
+  },
+  'card-roth-funding': {
+    title: 'Brokerage vs. IRA Tax Funding',
+    category: 'Roth Strategy',
+    tldr: 'Quantifies the compounding advantage of paying conversion taxes from Taxable Brokerage rather than IRA withholding.',
+    meaning: 'Withholding taxes from the IRA shrinks the dollars entering your tax-free Roth account forever.',
+    rules: 'The Retirement Nerds rule: always pay Roth conversion taxes from outside taxable funds when available.',
+    basis: 'compareRothPolicies() · optimizers.js',
+    demoKey: 'roth',
+  },
+  'card-roth-cash-strategies': {
+    title: 'Roth Conversion Tax Funding & Cash-Sourcing Playbook',
+    category: 'Tax Minimization',
+    tldr: 'Personalized 4-step cash-sourcing waterfall and 6 strategies to pay Roth conversion taxes with minimal extra capital gains, NIIT, or IRMAA.',
+    meaning: 'Prioritizes 0%-tax cash/T-Bill reserves and ongoing rental/dividend cash flow before Specific-ID high-basis brokerage sales, pre-retirement war chests, or charitable DAF offsets.',
+    rules: 'Pay quarterly estimated taxes (Form 1040-ES) under safe-harbor rules; never withhold from an IRA conversion before age 59½ (10% early-withdrawal penalty).',
+    basis: 'analyzeRothTaxFundingStrategies() · optimizers.js',
+    demoKey: 'roth',
+  },
+  'card-roth-audit': {
+    title: '3-Step Annual Headroom Audit',
+    category: 'Roth Strategy',
+    tldr: 'Shows exact yearly bracket room, 2-year IRMAA cliff room, binding limiter, and planned conversion dollar amount.',
+    meaning: 'Iteratively accounts for the Social Security provisional-income torpedo so conversions don’t accidentally breach a cliff.',
+    rules: 'Applies your configurable IRMAA safety buffer (default $4,000) below Tier 1/2 thresholds.',
+    basis: 'computeRothHeadroom() · taxEngine.js',
+    demoKey: 'roth',
+  },
+  'card-wd-compare': {
+    title: 'Withdrawal Strategy Recommender',
+    category: 'Withdrawals',
+    tldr: 'Tests Standard Sequential, Bracket-Fill Pre-Tax, 3-Bucket Downturn Shield, and Guyton-Klinger Dynamic Guardrails.',
+    meaning: 'Shows Monte Carlo success rate alongside exact survival outcomes in the 2000 Lost Decade and 1966 Stagflation.',
+    rules: '3-Bucket spends Cash in down years (>5% equity drop); Guardrails flex discretionary spending ±10% on ±20% rate shifts.',
+    basis: 'compareWithdrawalStrategies() · optimizers.js',
+    demoKey: 'withdrawals',
+    breakdown(ctx) {
+      const mc = ctx.mc;
+      const sum = mc?.base?.summary;
+      const plan = ctx.plan;
+      if (!mc || !sum || !plan) return null;
+      const dm = ctx.dollarMode || 'today';
+      const inflEnd = sum.finalInflFactor || 1;
+      const wdName = WITHDRAWAL_METHODS.find((w) => w.id === plan.strategy.withdrawalMethod)?.name || plan.strategy.withdrawalMethod;
+      return {
+        tag: `Active Strategy · ${dm === 'today' ? "Today's $" : 'Future $'}`,
+        rows: [
+          { label: 'Selected Strategy', value: wdName },
+          { label: 'Target Retirement Equities', value: `${plan.portfolio.targetEquityPct}%` },
+          { label: 'Monte Carlo Readiness', value: `${mc.successRate}%` },
+          { label: 'P10 Stress Floor', value: fmtCompact(hhAmt(mc.p10EndingReal, inflEnd, dm)), cls: 'total' },
+        ],
+      };
+    },
+  },
+  'card-glidepath': {
+    title: 'Portfolio Glide Path & Bond Tent',
+    category: 'Portfolio Mix',
+    tldr: 'Charts your equity, bond, and cash mix across every age including the 5-year retirement Bond Tent.',
+    meaning: 'Temporarily boosts bonds around retirement day 1 to cushion early market drops, then glides back to target equity.',
+    rules: 'Honors your Maintain Target Mix Until Age before stepping down to Post-Target Equities.',
+    basis: 'renderGlidePathChart() · simulation.js',
+    demoKey: 'withdrawals',
+  },
+  'card-asset-loc': {
+    title: 'Asset Location Tax-Alpha Advisor',
+    category: 'Asset Location',
+    tldr: 'Assigns bonds to Pre-Tax, high-growth equities to Roth & HSA, and tax-efficient ETFs to Taxable Brokerage.',
+    meaning: 'Reduces annual dividend/interest tax drag and increases tax-free compounding without changing overall risk.',
+    rules: 'Typically adds +0.25% to +0.45% annual tax-alpha across multi-bucket portfolios.',
+    basis: 'analyzeAssetLocation() · optimizers.js',
+    demoKey: 'withdrawals',
+  },
+  'card-ss-heatmap': {
+    title: '9×9 Social Security Claiming Heatmap',
+    category: 'Social Security',
+    tldr: 'Evaluates all 81 claiming-age combinations (62–70 × 62–70) for cumulative real payout and survivor income.',
+    meaning: 'Click any cell to apply that pair instantly, or click Apply Optimal SS Ages for the highest lifetime real total.',
+    rules: 'Models early reductions, +8%/yr delayed credits, 50% spousal top-up, and 100% surviving-spouse benefit retention.',
+    basis: 'buildSocialSecurityHeatmap() · socialSecurity.js',
+    demoKey: 'withdrawals',
+  },
+  'card-medicare-bridge': {
+    title: 'Pre-65 Medicare Bridge & 400% FPL Audit',
+    category: 'Healthcare',
+    tldr: 'Compares ACA Bronze+HSA, ACA Silver, COBRA (18-mo), and Spouse Employer plans during early-retirement gap years.',
+    meaning: 'Audits each pre-65 year’s projected MAGI against the 2026 Federal Poverty Level to prevent losing ACA subsidies.',
+    rules: 'ACA Bronze HDHP keeps you eligible for tax-deductible HSA contributions until age 64.5.',
+    basis: 'analyzeMedicareBridge() · optimizers.js',
+    demoKey: 'medicare',
+  },
+  'card-ltc': {
+    title: 'Long-Term Care Recommender & 3-Yr Shock',
+    category: 'Long-Term Care',
+    tldr: 'Stress-tests a 3-year late-life nursing home stay using 2026 state-adjusted care costs and a 35% living-expense offset.',
+    meaning: 'Compares Self-Insure + HSA/Home Equity, Hybrid Life+LTC, Traditional LTC, and Irrevocable Medicaid Trust.',
+    rules: 'Toggle Simulate 3-Year Nursing Care Shock ON to see immediate portfolio & heir legacy impact.',
+    basis: 'analyzeLtcOptions() · optimizers.js',
+    demoKey: 'medicare',
+  },
+  'card-milestones': {
+    title: 'Statutory Milestones & .ics Calendar',
+    category: 'Alerts & Dates',
+    tldr: 'Auto-calculates every IRS, Medicare, Social Security, and mortgage payoff date with 90-day and 30-day calendar alerts.',
+    meaning: 'Filter by category or add custom reminders, then click Export (.ics) to import into Apple or Google Calendar.',
+    rules: 'Includes Age 63 IRMAA lookback start, Age 64.5 HSA cutoff, Age 64+9m Medicare IEP, and Age 73/75 RMDs.',
+    basis: 'buildIcsCalendar() · milestones.js',
+    demoKey: 'alerts',
+  },
+  'card-nl-builder': {
+    title: 'Natural-Language What-If Builder',
+    category: 'Scenarios',
+    tldr: 'Type plain-English multi-clause prompts to branch scenarios locally across 16 financial levers with instant preview.',
+    meaning: 'Example: "Retire at 57, move to Florida, cut spending 10%, fill 22% IRMAA Roth, and simulate 3-year LTC shock."',
+    rules: 'Runs 100% locally in your browser with zero external AI calls or data sharing.',
+    basis: 'parseNaturalLanguageScenario() · nlScenarioParser.js',
+    demoKey: 'scenarios',
+  },
+  'nav-accounts': {
+    title: 'Account Management & Access Control',
+    category: 'Security & RBAC',
+    tldr: 'Owner-only console to invite Gmail users and assign Regular (Read-Only) or Admin (Full Edit) roles.',
+    meaning: 'New users cannot log in unless their Gmail address is explicitly added here first.',
+    rules: 'Enforced both in the UI and server-side in Firestore Security Rules; revoking a user signs them out immediately.',
+    basis: 'renderAccountsView() · accountsView.js',
+    demoKey: 'overview',
+  },
+  'card-accounts-list': {
+    title: 'Authorized Gmail Allowlist',
+    category: 'Security & RBAC',
+    tldr: 'Live list of every Google account permitted to log into Meridian, with instant role switching and access revocation.',
+    meaning: 'Switch any user between Regular User (Read-Only) and Admin User (Full Edit) or click Revoke to terminate access immediately.',
+    rules: 'Only the primary owner can view, add, modify, or revoke authorized accounts.',
+    basis: '/authorizedUsers/{email} · firestore.rules',
+    demoKey: 'overview',
+  },
+  'card-accounts-add': {
+    title: 'Add Authorized Gmail User',
+    category: 'Security & RBAC',
+    tldr: 'Add a family member, spouse, or advisor by Gmail address before they click "Login with Google".',
+    meaning: 'Regular Users can inspect all tabs, Sankey charts, Hover Help, and Snapshot PDFs without changing numbers; Admins can edit plans and scenarios.',
+    rules: 'Email matching requires verified Google accounts (email_verified == true).',
+    basis: 'upsertAuthorizedUser() · state.js',
+    demoKey: 'overview',
+  },
+};
+
+// Contextual fallback when hovering over ANY form field, slider, table, or card in Hover Help Mode
+function buildContextualFallback(el, store) {
+  const view = store.activeView || 'overview';
+  const planTab = store.activePlanTab || 'household';
+  const demo = getDemoVideoForView(view, planTab);
+
+  // 1. Form field (.field)
+  const field = el.closest('.field');
+  if (field) {
+    const label = field.querySelector('label')?.textContent?.trim() || 'Plan Input';
+    const hint = field.querySelector('.field-hint')?.textContent?.trim() || '';
+    const cardTitle = field.closest('.card')?.querySelector('.card-title')?.textContent?.trim() || 'Your Plan';
+    return {
+      title: label,
+      category: cardTitle.slice(0, 26),
+      tldr: hint || `Controls "${label}" inside ${cardTitle} and updates all live projections immediately.`,
+      meaning: `Edits to "${label}" flow into the unified annual cash-flow, tax, RMD, and 500-trial Monte Carlo engine and auto-save privately.`,
+      rules: 'All changes recalculate immediately in Today’s $ and Future $ without reloading the page.',
+      basis: `${cardTitle} · planView.js`,
+      demoUrl: demo.url,
+    };
+  }
+
+  // 2. Slider group (.slider-group)
+  const slider = el.closest('.slider-group');
+  if (slider) {
+    const label = slider.querySelector('.slider-header span')?.textContent?.trim() || 'Interactive Lever';
+    const val = slider.querySelector('.slider-header strong')?.textContent?.trim() || '';
+    return {
+      title: `${label}${val ? ` (${val})` : ''}`,
+      category: 'Live Control',
+      tldr: `Drag to test how "${label}" reshapes your retirement readiness, taxes, and cash flows in real time.`,
+      meaning: 'Immediately updates your active scenario and recalculates charts and KPIs.',
+      rules: 'Use Scenarios to create a comparison branch before making permanent strategy shifts.',
+      basis: 'Interactive Slider · state.js',
+      demoUrl: demo.url,
+    };
+  }
+
+  // 3. Any card (.card) or strategy-card
+  const card = el.closest('.strategy-card, .card');
+  if (card) {
+    const title = card.querySelector('.card-title, h4, h3')?.textContent?.trim() || 'Workspace Panel';
+    const sub = card.querySelector('.card-subtitle, .muted-sm')?.textContent?.trim() || '';
+    return {
+      title,
+      category: view.toUpperCase(),
+      tldr: sub || `Interactive analysis panel inside ${view}.`,
+      meaning: 'Driven by your live inputs across household, income, expenses, investment buckets, and real estate.',
+      rules: 'Toggle Today’s $ vs. Future $ in the top bar to view figures in real or nominal dollars.',
+      basis: `Meridian Engine · ${view}View.js`,
+      demoUrl: demo.url,
+    };
+  }
+
+  return null;
+}
+
+export function initHoverHelp(store) {
+  const card = document.getElementById('hover-help-card');
+  if (!card) return;
+  let hideTimer = null;
+  let activeHoverEl = null;
+
+  const clearHighlight = () => {
+    if (activeHoverEl) {
+      activeHoverEl.classList.remove('hh-hovered');
+      activeHoverEl = null;
+    }
+  };
+
+  const renderTooltip = (targetEl, entry) => {
+    clearTimeout(hideTimer);
+    if (activeHoverEl && activeHoverEl !== targetEl) {
+      activeHoverEl.classList.remove('hh-hovered');
+    }
+    activeHoverEl = targetEl;
+    activeHoverEl.classList.add('hh-hovered');
+
+    const ctx = { plan: store.activePlan, mc: store.getCachedMc(), dollarMode: store.dollarMode };
+    const st = entry.status ? entry.status(ctx) : null;
+    const bk = entry.breakdown ? entry.breakdown(ctx) : null;
+    const basisText = typeof entry.basis === 'function' ? entry.basis(ctx) : entry.basis;
+    const demoUrl =
+      entry.demoUrl ||
+      (entry.demoKey && DEMO_VIDEOS[entry.demoKey]?.url) ||
+      getDemoVideoForView(store.activeView, store.activePlanTab).url;
+
+    const bkHtml = bk
+      ? `<div class="hh-breakdown">
+          <div class="hh-bk-header">
+            <span>Your Plan Numbers</span>
+            ${bk.tag ? `<span>${esc(bk.tag)}</span>` : ''}
+          </div>
+          ${(bk.rows || [])
+            .map(
+              (r) =>
+                `<div class="hh-bk-row${r.cls ? ` ${r.cls}` : ''}"><span>${esc(r.label)}</span><strong>${esc(r.value)}</strong></div>`
+            )
+            .join('')}
+          ${
+            bk.notes && bk.notes.length
+              ? `<div class="hh-bk-notes">${bk.notes
+                  .map((n) => `<div class="${n.ok ? 'hh-bk-note-ok' : ''}">${esc(n.text)}</div>`)
+                  .join('')}</div>`
+              : ''
+          }
+        </div>`
+      : '';
+
+    card.innerHTML = `
+      <div class="hh-header">
+        <span class="hh-title"><span>💡</span><span>${esc(entry.title)}</span></span>
+        <span class="hh-cat">${esc(entry.category || 'Explainability')}</span>
+      </div>
+      <div class="hh-tldr-box">
+        <span class="hh-tldr-tag">⚡ TL;DR</span>${esc(entry.tldr)}
+      </div>
+      ${
+        st
+          ? `<div class="hh-status-row">
+              <span class="hh-status ${st.level}">${esc(st.label)}</span>
+              <span>${esc(st.why)}</span>
+            </div>`
+          : ''
+      }
+      ${bkHtml}
+      <div class="hh-layer">
+        <div class="hh-layer-label">What It Means</div>
+        <div>${esc(entry.meaning)}</div>
+      </div>
+      <div class="hh-layer">
+        <div class="hh-layer-label">Rules &amp; Benchmarks</div>
+        <div>${esc(entry.rules)}</div>
+      </div>
+      <div class="hh-layer">
+        <div class="hh-layer-label">Model Basis</div>
+        <span class="hh-basis-code">${esc(basisText)}</span>
+      </div>
+      ${demoUrl ? `<a class="hh-demo-btn" href="${esc(demoUrl)}" target="_blank" rel="noopener noreferrer">▶ Watch Narrated Demo ↗</a>` : ''}
+    `;
+
+    card.style.maxHeight = '';
+    card.hidden = false;
+    const rect = targetEl.getBoundingClientRect();
+    const cardW = 440;
+    let left = rect.left + Math.min(40, rect.width * 0.2);
+    if (left + cardW > window.innerWidth - 14) left = window.innerWidth - cardW - 14;
+    if (left < 14) left = 14;
+
+    const naturalH = card.offsetHeight || 340;
+    const spaceBelow = window.innerHeight - rect.bottom - 24;
+    const spaceAbove = rect.top - 24;
+    let top = rect.bottom + 10;
+
+    if (naturalH <= spaceBelow) {
+      top = rect.bottom + 10;
+    } else if (naturalH <= spaceAbove) {
+      top = rect.top - naturalH - 10;
+    } else if (spaceBelow >= spaceAbove && spaceBelow >= 220) {
+      top = rect.bottom + 10;
+      card.style.maxHeight = `${spaceBelow}px`;
+    } else if (spaceAbove >= 220) {
+      top = 14;
+      card.style.maxHeight = `${spaceAbove}px`;
+    } else {
+      top = 14;
+      card.style.maxHeight = `${window.innerHeight - 28}px`;
+    }
+    card.style.left = `${left}px`;
+    card.style.top = `${top}px`;
+  };
+
+  const scheduleHide = () => {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      card.hidden = true;
+      clearHighlight();
+    }, 220);
+  };
+
+  document.addEventListener('mouseover', (e) => {
+    if (!store.hoverHelp) return;
+    if (card.contains(e.target)) return;
+
+    const explicit = e.target.closest('[data-help]');
+    if (explicit) {
+      const key = explicit.getAttribute('data-help');
+      const entry = HELP_CATALOG[key];
+      if (entry) {
+        renderTooltip(explicit, entry);
+        return;
+      }
+    }
+
+    const fallbackTarget = e.target.closest('.field, .slider-group, .strategy-card, .card');
+    if (fallbackTarget) {
+      const fb = buildContextualFallback(fallbackTarget, store);
+      if (fb) renderTooltip(fallbackTarget, fb);
+    }
+  });
+
+  document.addEventListener('mouseout', (e) => {
+    if (!store.hoverHelp) return;
+    const next = e.relatedTarget;
+    if (next && card.contains(next)) return;
+    if (activeHoverEl && next && activeHoverEl.contains(next)) return;
+    scheduleHide();
+  });
+
+  card.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+  card.addEventListener('mouseleave', () => scheduleHide());
+
+  // '?' keyboard shortcut to toggle Hover Help mode (when not typing in an input)
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '?' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+      e.preventDefault();
+      store.toggleHoverHelp();
+    }
+  });
+}

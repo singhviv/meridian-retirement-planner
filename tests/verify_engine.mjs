@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import { createDemoPlan, createBlankPlan, getEffectiveAccounts, getRentalNetCashFlow, migratePlanSchema, CUSTOM_BUCKET_PRESETS } from '../src/data/defaults.js';
+import { computeAnnualTaxes, calcIrmaa, computeRothHeadroom } from '../src/engine/taxEngine.js';
+import { buildSocialSecurityHeatmap, getSsAdjustmentFactor } from '../src/engine/socialSecurity.js';
+import { runProjection } from '../src/engine/simulation.js';
+import { runMonteCarlo, runHistoricalCrashStressTests } from '../src/engine/monteCarlo.js';
+import { compareRothPolicies, compareWithdrawalStrategies, analyzeAssetLocation, analyzeMedicareBridge, analyzeLtcOptions, analyzeWidowTaxTrap } from '../src/engine/optimizers.js';
+import { computeMilestones, buildIcsCalendar } from '../src/engine/milestones.js';
+import { parseNaturalLanguageScenario } from '../src/engine/nlScenarioParser.js';
+
+const plan = createDemoPlan();
+
+// 1. Tax engine: 2026 MFJ brackets + SS torpedo + IRMAA
+const t1 = computeAnnualTaxes({
+  filingStatus: 'mfj', stateCode: 'CA', primaryAge: 68, spouseAge: 66, spouseAlive: true,
+  inflFactor: 1, wagesAndOrdinary: 60000, iraAndRothConv: 40000, ltcgIncome: 20000, ssGross: 50000,
+});
+assert.ok(t1.taxableSs > 0 && t1.taxableSs <= 50000 * 0.85, 'SS provisional taxation active');
+assert.ok(t1.federalTax > 0 && t1.stateTax > 0, 'CA federal and state tax positive');
+
+const tFl = computeAnnualTaxes({
+  filingStatus: 'mfj', stateCode: 'FL', primaryAge: 68, spouseAge: 66, spouseAlive: true,
+  inflFactor: 1, wagesAndOrdinary: 60000, iraAndRothConv: 40000, ltcgIncome: 20000, ssGross: 50000,
+});
+assert.equal(tFl.stateTax, 0, 'Florida 0% state tax');
+
+const irmaa0 = calcIrmaa(210000, 'mfj', 2, 1);
+const irmaa1 = calcIrmaa(225000, 'mfj', 2, 1);
+assert.equal(irmaa0.tier, 0);
+assert.equal(irmaa1.tier, 1);
+assert.ok(irmaa1.surcharge > 2000, 'IRMAA Tier 1 applies to both spouses');
+
+// 2. Roth 3-step headroom respects IRMAA cliff buffer
+const hr = computeRothHeadroom({
+  policy: 'fill22_irmaa1', filingStatus: 'mfj', primaryAge: 64, spouseAge: 62, spouseAlive: true,
+  inflFactor: 1, baselineOrdinary: 40000, ltcgIncome: 10000, ssGross: 0, irmaaBuffer: 4000, preTaxAvailable: 500000,
+});
+assert.ok(hr.recommendedConversion > 0 && hr.recommendedConversion <= 218000 - 4000 - 50000, 'Roth headroom capped below IRMAA Tier 1 minus buffer');
+
+// 3. Social Security adjustments & 9x9 heatmap
+assert.ok(Math.abs(getSsAdjustmentFactor(67) - 1.0) < 0.001);
+assert.ok(Math.abs(getSsAdjustmentFactor(70) - 1.24) < 0.001);
+assert.ok(Math.abs(getSsAdjustmentFactor(62) - 0.70) < 0.005);
+const ssMap = buildSocialSecurityHeatmap(plan);
+assert.equal(ssMap.grid.length, 9);
+assert.equal(ssMap.grid[0].length, 9);
+assert.ok(ssMap.best.cumulativeReal > 1000000);
+
+// 4. Unified projection & rental payoff jump
+const proj = runProjection(plan);
+assert.ok(proj.rows.length > 35, 'Full longevity horizon simulated');
+assert.ok(proj.summary.heirAfterTaxReal > 0, 'Heir legacy computed');
+const rCf = getRentalNetCashFlow(plan.realEstate.rentals[0], 2026);
+assert.ok(rCf.netPostPayoff > rCf.netNow, 'Rental cash flow jumps after mortgage payoff');
+
+// 5. Custom buckets: spendable vs earmarked + ownership
+const planWithCb = createDemoPlan();
+planWithCb.accounts.customBuckets.push({ ...CUSTOM_BUCKET_PRESETS[0], id: 'cb_529' }); // 529 earmarked
+planWithCb.accounts.customBuckets.push({ ...CUSTOM_BUCKET_PRESETS[1], id: 'cb_rsu' }); // RSU spendable
+const eff = getEffectiveAccounts(planWithCb);
+assert.equal(eff.earmarked, 95000, 'Earmarked 529 separated');
+assert.ok(eff.brokerage > plan.accounts.brokerage, 'Spendable RSU merged into brokerage');
+assert.ok(Object.keys(eff.byOwner).length >= 2, 'By-owner breakdown populated');
+
+// 6. Monte Carlo + 4 historical crashes
+const mc = runMonteCarlo(plan, { trials: 500 });
+assert.ok(mc.successRate >= 0 && mc.successRate <= 100);
+assert.equal(mc.bands.length, proj.rows.length);
+const crashes = runHistoricalCrashStressTests(plan);
+assert.equal(crashes.length, 4, 'All 4 historical crash eras replayed');
+
+// 7. Optimizers
+const rothCmp = compareRothPolicies(plan);
+assert.equal(rothCmp.policies.length, 6, 'All 6 Roth policies compared');
+const wdCmp = compareWithdrawalStrategies(plan);
+assert.equal(wdCmp.length, 4, 'All 4 withdrawal strategies compared');
+const loc = analyzeAssetLocation(plan);
+assert.ok(loc.estimatedAnnualTaxAlpha > 0);
+const bridge = analyzeMedicareBridge(plan, proj);
+assert.ok(bridge.maxGapYears > 0);
+const ltc = analyzeLtcOptions(plan);
+assert.equal(ltc.strategies.length, 4);
+const widow = analyzeWidowTaxTrap(plan, proj);
+assert.equal(widow.applicable, true);
+
+// 8. Milestones + RFC 5545 .ics export
+const ms = computeMilestones(plan);
+assert.ok(ms.some((m) => m.title.includes('Medicare Initial Enrollment')));
+assert.ok(ms.some((m) => m.title.includes('Rental Mortgage Paid Off')));
+const ics = buildIcsCalendar(ms);
+assert.ok(ics.includes('BEGIN:VCALENDAR') && ics.includes('TRIGGER:-P90D') && ics.includes('TRIGGER:-P30D'));
+
+// 9. Natural-Language What-If Parser (all 6 example prompts + crash simulation)
+const nl1 = parseNaturalLanguageScenario('Retire 3 years earlier, move to Florida, and cut spending by 10%', plan);
+assert.equal(nl1.plan.household.primary.retireAge, 57);
+assert.equal(nl1.plan.household.retirementState, 'FL');
+assert.ok(nl1.changes.length >= 3);
+
+const nl2 = parseNaturalLanguageScenario('Retire at 58, claim Social Security at 70, and fill 24% Roth bracket', plan);
+assert.equal(nl2.plan.household.primary.retireAge, 58);
+assert.equal(nl2.plan.household.primary.ssClaimAge, 70);
+assert.equal(nl2.plan.strategy.rothPolicy, 'fill24_full');
+assert.equal(nl2.plan.meta.nlPrompt, 'Retire at 58, claim Social Security at 70, and fill 24% Roth bracket');
+
+const nl3 = parseNaturalLanguageScenario('Downsize home at 70 for $400k and sell rental 1 at age 65', plan);
+assert.equal(nl3.plan.realEstate.primary.planDownsize, true);
+assert.equal(nl3.plan.realEstate.primary.downsizeAge, 70);
+assert.equal(nl3.plan.realEstate.primary.downsizeNetProceeds, 400000);
+assert.equal(nl3.plan.realEstate.rentals[0].sellAge, 65);
+
+const nl4 = parseNaturalLanguageScenario('30% market crash at retirement with Guyton-Klinger guardrails and 3-year LTC shock', plan);
+assert.equal(nl4.plan.strategy.crashPctAtRetirement, 30);
+assert.equal(nl4.plan.strategy.withdrawalMethod, 'guardrails');
+assert.equal(nl4.plan.strategy.simulateLtcShock, true);
+const mcCrash = runMonteCarlo(nl4.plan, { trials: 200 });
+assert.ok(mcCrash.medianEndingReal < mc.medianEndingReal, '30% market crash + LTC shock lowers median ending portfolio');
+
+const nl5 = parseNaturalLanguageScenario('Add $35k/yr consulting income from age 60 to 65 and live to 98', plan);
+assert.ok(nl5.plan.otherIncome.some((x) => x.annual === 35000 && x.startAge === 60 && x.endAge === 65));
+assert.equal(nl5.plan.household.primary.longevityAge, 98);
+
+const nl6 = parseNaturalLanguageScenario('Move to Texas, shift to 70% equities, and add $150k one-time gift at age 68', plan);
+assert.equal(nl6.plan.household.retirementState, 'TX');
+assert.equal(nl6.plan.portfolio.targetEquityPct, 70);
+assert.ok(nl6.plan.expenses.oneTimeEvents.some((e) => e.amount === 150000 && e.age === 68));
+
+// 10. Blank plan, schema migration, Spending Smile phases & multi-year milestones
+const blank = migratePlanSchema(createBlankPlan());
+assert.equal(blank.realEstate.rentals.length, 0);
+assert.equal(blank.expenses.goGoPct, 105);
+assert.equal(blank.expenses.slowGoPct, 88);
+assert.equal(blank.expenses.noGoPct, 78);
+
+const multiPlan = migratePlanSchema(createDemoPlan());
+multiPlan.expenses.goGoPct = 110;
+multiPlan.expenses.slowGoPct = 85;
+multiPlan.expenses.noGoPct = 70;
+multiPlan.expenses.oneTimeEvents = [
+  { id: 'evt_tuition', name: 'College Tuition Support', age: 54, amount: 120000, years: 6 },
+];
+const multiProj = runProjection(multiPlan);
+const r53 = multiProj.rows.find((r) => r.age === 53);
+const r54 = multiProj.rows.find((r) => r.age === 54);
+const r59 = multiProj.rows.find((r) => r.age === 59);
+const r60 = multiProj.rows.find((r) => r.age === 60);
+assert.ok(r54 && r59 && r54.discretionarySpending / r54.inflFactor > r53.discretionarySpending / r53.inflFactor + 18000, 'Multi-year milestone adds $20k/yr real at start age 54');
+assert.ok(r59.discretionarySpending / r59.inflFactor > r53.discretionarySpending / r53.inflFactor + 18000, 'Multi-year milestone still active in year 6 (age 59)');
+assert.ok(r60, 'Simulation continues past multi-year milestone');
+assert.ok(Math.abs((proj.rows[0].primarySalary + proj.rows[0].spouseSalary) - proj.rows[0].salaries) < 1, 'Primary + Spouse salary equals Joint salaries');
+const r72 = proj.rows.find((r) => r.age === 72);
+assert.ok(r72 && Math.abs((r72.primarySsGross + r72.spouseSsGross) - r72.ssGross) < 1, 'Primary + Spouse SS equals Joint SS');
+assert.ok(Number.isFinite(mc.bands[0].spouseAge), 'Monte Carlo bands expose spouseAge for dual chart markers');
+const spouseLaterPlan = migratePlanSchema(createDemoPlan());
+spouseLaterPlan.household.spouse.retireAge = 65;
+const spouseLaterMc = runMonteCarlo(spouseLaterPlan, { trials: 200 });
+assert.ok(spouseLaterMc.medianEndingReal > mc.medianEndingReal, 'Delaying spouse retirement independently improves median ending portfolio');
+const lastBand = mc.bands[mc.bands.length - 1];
+assert.ok(Math.abs(lastBand.cumTaxPlusIrmaaReal - mc.base.summary.lifetimeTaxPlusIrmaaReal) <= 2, 'Final cumulative tax band matches summary Lifetime Taxes + IRMAA');
+const noRothPlan = migratePlanSchema(createDemoPlan());
+noRothPlan.strategy.rothPolicy = 'none';
+const fill24Plan = migratePlanSchema(createDemoPlan());
+fill24Plan.strategy.rothPolicy = 'fill24_full';
+const mcNoRoth = runMonteCarlo(noRothPlan, { trials: 100 });
+const mcFill24 = runMonteCarlo(fill24Plan, { trials: 100 });
+assert.notEqual(
+  mcNoRoth.bands[mcNoRoth.bands.length - 1].cumTaxPlusIrmaaReal,
+  mcFill24.bands[mcFill24.bands.length - 1].cumTaxPlusIrmaaReal,
+  'Lifetime tax line dynamically changes when Roth conversion policy changes'
+);
+const s = proj.summary;
+const legacyParts =
+  s.endingRothReal +
+  s.endingBrokerageReal +
+  s.endingCashReal +
+  s.heirPreTaxAfterTaxReal +
+  s.heirHsaAfterTaxReal +
+  s.endingEarmarkedReal +
+  s.endingPrimaryEquityReal +
+  s.endingRentalEquityReal;
+assert.ok(Math.abs(legacyParts - s.heirAfterTaxReal) <= 5, 'Itemized Heir After-Tax Legacy components sum exactly to heirAfterTaxReal');
+assert.ok(
+  Math.abs(s.lifetimeFedTaxReal + s.lifetimeStateTaxReal + s.lifetimeIrmaaReal - s.lifetimeTaxPlusIrmaaReal) <= 3,
+  'Federal + State + IRMAA taxes sum exactly to lifetimeTaxPlusIrmaaReal'
+);
+assert.ok(
+  crashes.every((c) => c.survived && c.depletedAge === null),
+  'Well-funded demo plan survives all 4 historical crashes without false tax-convergence depletion'
+);
+const stressedPlan = migratePlanSchema(createDemoPlan());
+stressedPlan.expenses.buckets[1].annual = 260000;
+const stressedCrashes = runHistoricalCrashStressTests(stressedPlan);
+const depCrash = stressedCrashes.find((c) => !c.survived);
+assert.ok(
+  depCrash && Number.isFinite(depCrash.depletedAge) && Number.isFinite(depCrash.depletedSpouseAge),
+  'Genuinely depleted crash replay reports both primary depletedAge and spouse depletedSpouseAge'
+);
+const { analyzeRothTaxFundingStrategies } = await import('../src/engine/optimizers.js');
+const fundPlan = analyzeRothTaxFundingStrategies(plan);
+assert.ok(fundPlan.waterfall.length === 4 && fundPlan.strategies.length === 6, 'Roth tax funding waterfall (4 steps) and playbook (6 strategies) compute cleanly');
+assert.ok(fundPlan.totalEstConvTaxReal > 0 && fundPlan.coveragePct >= 0 && fundPlan.coveragePct <= 100, 'Roth tax funding computes valid tax cash requirements and coverage');
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (10/10 suites)');

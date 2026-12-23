@@ -1,0 +1,127 @@
+// Social Security Benefit Engine (Ages 62-70, Spousal Top-Up, 100% Survivor Rule, 9x9 Heatmap)
+
+export function getSsAdjustmentFactor(claimAge, fra = 67) {
+  const monthsDiff = Math.round((claimAge - fra) * 12);
+  if (monthsDiff === 0) return 1.0;
+  if (monthsDiff > 0) {
+    // Delayed retirement credits: +8% per year (+2/3% per month) up to age 70
+    return 1 + (monthsDiff / 12) * 0.08;
+  }
+  // Early claiming reduction: 5/9 of 1% per month for first 36 months, 5/12 of 1% beyond
+  const earlyMonths = Math.abs(monthsDiff);
+  const first36 = Math.min(36, earlyMonths);
+  const beyond36 = Math.max(0, earlyMonths - 36);
+  const reduction = first36 * (5 / 900) + beyond36 * (5 / 1200);
+  return Math.max(0.7, 1 - reduction);
+}
+
+export function getAnnualSsBenefit(fraMonthly, claimAge) {
+  return Math.max(0, Number(fraMonthly) || 0) * 12 * getSsAdjustmentFactor(claimAge);
+}
+
+// Evaluate combined lifetime real payout and survivor monthly income for a given pair of claiming ages
+export function evaluateSsPair(plan, pClaimAge, sClaimAge) {
+  const p = plan.household.primary;
+  const s = plan.household.spouse;
+  const hasSpouse = !!plan.household.includeSpouse;
+
+  const pOwnAnnual = getAnnualSsBenefit(p.ssFraMonthly, pClaimAge);
+  const sOwnAnnual = hasSpouse ? getAnnualSsBenefit(s.ssFraMonthly, sClaimAge) : 0;
+
+  // Spousal top-up: up to 50% of higher earner's FRA if own FRA is smaller (reduced if claimed early)
+  const pSpousalBoost = hasSpouse
+    ? Math.max(0, s.ssFraMonthly * 0.5 - p.ssFraMonthly) * 12 * Math.min(1, getSsAdjustmentFactor(pClaimAge))
+    : 0;
+  const sSpousalBoost = hasSpouse
+    ? Math.max(0, p.ssFraMonthly * 0.5 - s.ssFraMonthly) * 12 * Math.min(1, getSsAdjustmentFactor(sClaimAge))
+    : 0;
+
+  const pLon = Math.max(pClaimAge, Number(p.longevityAge) || 92);
+  const sLon = hasSpouse ? Math.max(sClaimAge, Number(s.longevityAge) || 95) : pLon;
+
+  const pBirthYear = parseInt(String(p.dob || '1977-01-01').slice(0, 4), 10) || 1977;
+  const sBirthYear = parseInt(String(s.dob || '1979-01-01').slice(0, 4), 10) || 1979;
+  const pDeathYear = pBirthYear + pLon;
+  const sDeathYear = hasSpouse ? sBirthYear + sLon : pDeathYear;
+  const startYear = Math.min(pBirthYear + 62, hasSpouse ? sBirthYear + 62 : pBirthYear + 62);
+  const endYear = Math.max(pDeathYear, sDeathYear);
+
+  let cumulativeReal = 0;
+  const survivorAnnual = Math.max(pOwnAnnual, sOwnAnnual);
+
+  for (let yr = startYear; yr <= endYear; yr++) {
+    const pAge = yr - pBirthYear;
+    const sAge = yr - sBirthYear;
+    const pAlive = pAge <= pLon;
+    const sAlive = hasSpouse && sAge <= sLon;
+
+    if (pAlive && sAlive) {
+      const pClaiming = pAge >= pClaimAge;
+      const sClaiming = sAge >= sClaimAge;
+      if (pClaiming) cumulativeReal += pOwnAnnual + (sClaiming ? pSpousalBoost : 0);
+      if (sClaiming) cumulativeReal += sOwnAnnual + (pClaiming ? sSpousalBoost : 0);
+    } else if (pAlive && !sAlive) {
+      if (pAge >= pClaimAge) {
+        cumulativeReal += hasSpouse ? Math.max(pOwnAnnual, sOwnAnnual) : pOwnAnnual;
+      }
+    } else if (!pAlive && sAlive) {
+      if (sAge >= sClaimAge) {
+        cumulativeReal += Math.max(pOwnAnnual, sOwnAnnual);
+      }
+    }
+  }
+
+  // Break-even vs claiming at 62 for primary
+  const p62 = getAnnualSsBenefit(p.ssFraMonthly, 62);
+  const diff = pOwnAnnual - p62;
+  const breakEvenAge =
+    pClaimAge <= 62 || diff <= 0
+      ? 62
+      : Math.round(pClaimAge + (p62 * (pClaimAge - 62)) / diff);
+
+  return {
+    pClaimAge,
+    sClaimAge,
+    pMonthly: Math.round(pOwnAnnual / 12),
+    sMonthly: Math.round(sOwnAnnual / 12),
+    survivorMonthly: Math.round(survivorAnnual / 12),
+    cumulativeReal: Math.round(cumulativeReal),
+    breakEvenAge,
+  };
+}
+
+// Build full 9x9 Social Security Claiming Heatmap (ages 62-70 x 62-70)
+export function buildSocialSecurityHeatmap(plan) {
+  const ages = [62, 63, 64, 65, 66, 67, 68, 69, 70];
+  const hasSpouse = !!plan.household.includeSpouse;
+  const cells = [];
+  let best = null;
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+
+  if (!hasSpouse) {
+    for (const pAge of ages) {
+      const res = evaluateSsPair(plan, pAge, 67);
+      cells.push(res);
+      if (!best || res.cumulativeReal > best.cumulativeReal) best = res;
+      if (res.cumulativeReal < minVal) minVal = res.cumulativeReal;
+      if (res.cumulativeReal > maxVal) maxVal = res.cumulativeReal;
+    }
+    return { ages, hasSpouse: false, grid: [cells], best, minVal, maxVal };
+  }
+
+  const grid = [];
+  for (const pAge of ages) {
+    const row = [];
+    for (const sAge of ages) {
+      const res = evaluateSsPair(plan, pAge, sAge);
+      row.push(res);
+      if (!best || res.cumulativeReal > best.cumulativeReal) best = res;
+      if (res.cumulativeReal < minVal) minVal = res.cumulativeReal;
+      if (res.cumulativeReal > maxVal) maxVal = res.cumulativeReal;
+    }
+    grid.push(row);
+  }
+
+  return { ages, hasSpouse: true, grid, best, minVal, maxVal };
+}

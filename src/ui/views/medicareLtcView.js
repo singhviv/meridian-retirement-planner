@@ -1,0 +1,136 @@
+import { esc, fmtCompact, fmtMoney, displayFromNominal } from '../format.js';
+import { analyzeMedicareBridge, analyzeLtcOptions } from '../../engine/optimizers.js';
+import { getDemoVideoForView } from '../../data/demoVideos.js';
+
+export function renderMedicareLtcView(root, store) {
+  const plan = store.activePlan;
+  const dm = store.dollarMode;
+  const demo = getDemoVideoForView('medicare');
+  const base = store.getCachedMc().base;
+  const bridge = analyzeMedicareBridge(plan, base);
+  const ltc = analyzeLtcOptions(plan);
+
+  root.innerHTML = `
+    <div class="view-header">
+      <div>
+        <h1 class="view-title">Medicare Bridge &amp; Long-Term Care</h1>
+        <p class="view-subtitle">Bridge pre-65 healthcare gaps with 2026 ACA 400% FPL cliff monitoring, and stress-test a 3-year late-life LTC shock.</p>
+      </div>
+      ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+    </div>
+
+    <div class="card" data-help="card-medicare-bridge">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Pre-65 Medicare Bridge Recommender <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">
+            ${
+              bridge.maxGapYears > 0
+                ? `Detected <strong>${bridge.maxGapYears} pre-65 gap year(s)</strong> before Medicare eligibility at age 65. Select a bridge option below.`
+                : 'Both spouses retire at or after age 65 — no pre-65 Medicare bridge gap.'
+            }
+          </p>
+        </div>
+        ${bridge.recommended ? `<span class="badge badge-green">Recommended: ${esc(bridge.recommended.name)}</span>` : ''}
+      </div>
+
+      <div class="strategy-grid">
+        ${bridge.options
+          .map(
+            (opt) => `
+          <button type="button" class="strategy-card ${plan.strategy.medicareBridge === opt.id ? 'selected' : ''}" data-pick-bridge="${opt.id}">
+            <h4>
+              <span>${esc(opt.name)}</span>
+              ${bridge.recommended?.id === opt.id ? '<span class="badge badge-green">Best</span>' : ''}
+            </h4>
+            <div style="font-weight:700;color:var(--accent);margin-bottom:4px">Gap Healthcare: ${esc(fmtCompact(opt.totalGapHealthcareReal))}</div>
+            <div class="muted-sm">${esc(opt.notes)}</div>
+          </button>`
+          )
+          .join('')}
+      </div>
+
+      ${
+        bridge.gapRows.length
+          ? `
+          <div class="sub-section">
+            <h3 style="margin:0 0 8px;font-size:14px">Pre-65 ACA 400% Federal Poverty Level Cliff Audit</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Year / Age</th><th class="num">Projected MAGI</th><th class="num">% of 2026 FPL</th><th>ACA Subsidy Status</th><th class="num">Est. Annual Subsidy</th><th class="num">Total Healthcare</th></tr></thead>
+                <tbody>
+                  ${bridge.gapRows
+                    .map((r) => {
+                      const sc = (v) => displayFromNominal(v, r.inflFactor, dm);
+                      return `
+                        <tr class="${r.acaOverCliff ? 'row-warn' : ''}">
+                          <td><strong>${r.year}</strong> · Age ${r.age}</td>
+                          <td class="num">${esc(fmtMoney(sc(r.magi)))}</td>
+                          <td class="num"><strong>${Math.round(r.acaFplPct)}%</strong></td>
+                          <td><span class="badge ${r.acaOverCliff ? 'badge-amber' : 'badge-green'}">${r.acaOverCliff ? 'Over 400% Cliff' : 'Subsidy Eligible'}</span></td>
+                          <td class="num">${esc(fmtMoney(sc(r.acaSubsidy)))}</td>
+                          <td class="num">${esc(fmtMoney(sc(r.healthcareTotal)))}</td>
+                        </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`
+          : ''
+      }
+    </div>
+
+    <div class="card" data-help="card-ltc">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Long-Term Care (LTC) Strategy Recommender — ${esc(ltc.stateName)} <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">State-adjusted 2026 median care costs with 35% regular living-expense offset during full-time care.</p>
+        </div>
+        <label class="check-row" style="background:var(--amber-soft);padding:6px 12px;border-radius:9px;border:1px solid var(--amber-border)">
+          <input type="checkbox" id="ltc-shock-toggle" ${plan.strategy.simulateLtcShock ? 'checked' : ''} />
+          <strong>Simulate 3-Year Nursing Care Shock (Age ${plan.strategy.ltcShockAge})</strong>
+        </label>
+      </div>
+
+      <div class="grid-4">
+        <div class="kpi-card"><div class="kpi-label">Private Nursing Home (${esc(ltc.stateName)})</div><div class="kpi-value">${esc(fmtMoney(ltc.nursingCost))}/yr</div><div class="kpi-sub">3-Yr Total: ${esc(fmtCompact(ltc.threeYearNursingTotal))}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Assisted Living Median</div><div class="kpi-value">${esc(fmtMoney(ltc.assistedCost))}/yr</div><div class="kpi-sub">2026 state-adjusted</div></div>
+        <div class="kpi-card"><div class="kpi-label">In-Home Health Aide</div><div class="kpi-value">${esc(fmtMoney(ltc.homeAideCost))}/yr</div><div class="kpi-sub">44 hrs/wk median</div></div>
+        <div class="kpi-card"><div class="kpi-label">3-Year Care Shock Survival</div><div class="kpi-value ${ltc.survivesShock ? 'good' : 'bad'}">${ltc.survivesShock ? 'Survives' : 'At Risk'}</div><div class="kpi-sub">Ending under shock: ${esc(fmtCompact(ltc.shockEndingReal))}</div></div>
+      </div>
+
+      <div class="strategy-grid">
+        ${ltc.strategies
+          .map(
+            (s) => `
+          <button type="button" class="strategy-card ${plan.strategy.ltcStrategy === s.id ? 'selected' : ''}" data-pick-ltc="${s.id}">
+            <h4>
+              <span>${esc(s.name)}</span>
+              ${ltc.recommended?.id === s.id ? '<span class="badge badge-green">Recommended</span>' : ''}
+            </h4>
+            <div style="font-size:12px;font-weight:600;color:var(--accent);margin-bottom:5px">${esc(s.upfrontCost)} · Shock End: ${esc(fmtCompact(s.endingUnderShockReal))}</div>
+            <div class="muted-sm">${esc(s.detail)}</div>
+          </button>`
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+
+  root.querySelectorAll('[data-pick-bridge]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.mutateActivePlan((p) => { p.strategy.medicareBridge = btn.getAttribute('data-pick-bridge'); });
+    });
+  });
+
+  root.querySelector('#ltc-shock-toggle')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.simulateLtcShock = e.target.checked; });
+  });
+
+  root.querySelectorAll('[data-pick-ltc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.mutateActivePlan((p) => { p.strategy.ltcStrategy = btn.getAttribute('data-pick-ltc'); });
+    });
+  });
+}

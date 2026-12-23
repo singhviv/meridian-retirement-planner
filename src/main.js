@@ -1,0 +1,519 @@
+import './styles.css';
+import {
+  isCloudConfigured,
+  isEmbeddedIframe,
+  normalizeLocalhostOrReturnUrl,
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuth,
+} from './firebase.js';
+import { MeridianStore } from './ui/state.js';
+import { initHoverHelp } from './ui/hoverHelp.js';
+import { initChoiceAdvisorGlobalListeners } from './ui/choiceAdvisor.js';
+import { esc, downloadTextFile } from './ui/format.js';
+import { computeMilestones } from './engine/milestones.js';
+import { createDemoPlan, CURRENT_SCHEMA_VERSION } from './data/defaults.js';
+import { renderOverviewView } from './ui/views/overviewView.js';
+import { renderPlanView } from './ui/views/planView.js';
+import { renderCashFlowView } from './ui/views/cashFlowView.js';
+import { renderRothView } from './ui/views/rothView.js';
+import { renderWithdrawalsView } from './ui/views/withdrawalsView.js';
+import { renderMedicareLtcView } from './ui/views/medicareLtcView.js';
+import { renderAlertsView } from './ui/views/alertsView.js';
+import { renderScenariosView } from './ui/views/scenariosView.js';
+import { renderSnapshotBody } from './ui/views/snapshotView.js';
+
+const { redirected, standaloneUrl } = normalizeLocalhostOrReturnUrl();
+if (!redirected) {
+  bootstrap();
+}
+
+function isLocalDemoCapture() {
+  const params = new URLSearchParams(window.location.search);
+  return (
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+    params.get('capture') === 'demo'
+  );
+}
+
+function bootstrap() {
+  const store = new MeridianStore();
+  initHoverHelp(store);
+  initChoiceAdvisorGlobalListeners();
+  setupChartTooltips();
+  registerServiceWorker();
+
+  const authGate = document.getElementById('auth-gate');
+  const appShell = document.getElementById('app-shell');
+  const authError = document.getElementById('auth-error');
+  const btnSignIn = document.getElementById('btn-google-signin');
+  const btnLoginNew = document.getElementById('btn-google-login-new');
+  const btnOpenBrowser = document.getElementById('btn-open-browser');
+
+  if (isEmbeddedIframe() && btnOpenBrowser) {
+    btnOpenBrowser.href = standaloneUrl.toString();
+    btnOpenBrowser.hidden = false;
+  }
+
+  const showAuthError = (msg, showBrowserFallback = false) => {
+    authError.textContent = msg;
+    authError.hidden = false;
+    if (showBrowserFallback && btnOpenBrowser) {
+      btnOpenBrowser.href = standaloneUrl.toString();
+      btnOpenBrowser.hidden = false;
+    }
+  };
+
+  const enterLocalMode = () => {
+    authError.hidden = true;
+    authGate.hidden = true;
+    appShell.hidden = false;
+    const ownerLabel = document.getElementById('sidebar-owner-label');
+    if (ownerLabel) ownerLabel.textContent = 'Alex & Maya (Local)';
+    const signOutBtn = document.getElementById('btn-signout');
+    if (signOutBtn) signOutBtn.textContent = isCloudConfigured ? 'Sign In' : 'Reset Demo';
+    window.__meridianStore = store;
+    store.initLocalFirstMode();
+  };
+
+  const handleGoogleLogin = async () => {
+    if (!isCloudConfigured) {
+      enterLocalMode();
+      return;
+    }
+    authError.hidden = true;
+    if (btnSignIn) btnSignIn.disabled = true;
+    if (btnLoginNew) btnLoginNew.disabled = true;
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const code = err?.code || '';
+      const popupIssue = [
+        'auth/popup-blocked',
+        'auth/popup-closed-by-user',
+        'auth/cancelled-popup-request',
+        'auth/unauthorized-domain',
+      ].includes(code);
+      showAuthError(
+        err?.message || 'Unable to sign in with Google. Please try again.',
+        popupIssue || isEmbeddedIframe()
+      );
+    } finally {
+      if (btnSignIn) btnSignIn.disabled = false;
+      if (btnLoginNew) btnLoginNew.disabled = false;
+    }
+  };
+
+  btnSignIn?.addEventListener('click', handleGoogleLogin);
+  btnLoginNew?.addEventListener('click', enterLocalMode);
+
+  if (isLocalDemoCapture() || !isCloudConfigured) {
+    enterLocalMode();
+  } else {
+    subscribeAuth(async (user) => {
+      if (!user) {
+        store.disconnectUser();
+        appShell.hidden = true;
+        authGate.hidden = false;
+        return;
+      }
+      authError.hidden = true;
+      authGate.hidden = true;
+      appShell.hidden = false;
+      const ownerLabel = document.getElementById('sidebar-owner-label');
+      if (ownerLabel) ownerLabel.textContent = user.email;
+      const signOutBtn = document.getElementById('btn-signout');
+      if (signOutBtn) signOutBtn.textContent = 'Sign Out';
+      store.connectUser(user, 'owner');
+    });
+  }
+
+  // Wire global shell controls
+  document.getElementById('sidebar-nav')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-view]');
+    if (btn) store.setActiveView(btn.getAttribute('data-view'));
+  });
+
+  document.getElementById('mobile-tabbar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-view]');
+    if (btn) store.setActiveView(btn.getAttribute('data-view'));
+  });
+
+  document.getElementById('btn-mobile-more')?.addEventListener('click', () => {
+    document.getElementById('mobile-drawer').hidden = false;
+  });
+
+  document.querySelectorAll('[data-mobile-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.setActiveView(btn.getAttribute('data-mobile-view'));
+      document.getElementById('mobile-drawer').hidden = true;
+    });
+  });
+
+  document.getElementById('scenario-select')?.addEventListener('change', (e) => {
+    store.setActiveScenario(e.target.value);
+  });
+
+  document.querySelectorAll('[data-dollar]').forEach((btn) => {
+    btn.addEventListener('click', () => store.setDollarMode(btn.getAttribute('data-dollar')));
+  });
+
+  document.getElementById('btn-theme')?.addEventListener('click', () => store.toggleTheme());
+  document.getElementById('btn-hover-help')?.addEventListener('click', () => store.toggleHoverHelp());
+  document.getElementById('btn-turn-off-help')?.addEventListener('click', () => {
+    if (store.hoverHelp) store.toggleHoverHelp();
+  });
+  document.getElementById('mobile-toggle-help')?.addEventListener('click', () => {
+    store.toggleHoverHelp();
+    document.getElementById('mobile-drawer').hidden = true;
+  });
+  document.getElementById('save-status')?.addEventListener('click', () => {
+    if (store.canEdit) store.flushPendingSaves();
+  });
+
+  // Sign out buttons
+  const doSignOut = async () => {
+    await store.flushPendingSaves();
+    await signOutUser();
+  };
+  document.getElementById('sidebar-signout')?.addEventListener('click', doSignOut);
+  document.getElementById('mobile-signout')?.addEventListener('click', () => {
+    document.getElementById('mobile-drawer').hidden = true;
+    doSignOut();
+  });
+
+  // Demo banner buttons
+  document.getElementById('btn-enter-my-numbers')?.addEventListener('click', () => {
+    store.demoBannerDismissed = true;
+    store.setActiveView('plan');
+  });
+  document.getElementById('btn-start-blank')?.addEventListener('click', async () => {
+    if (!store.canEdit) return;
+    if (window.confirm('Replace the sample household with a clean blank starter plan?')) {
+      await store.resetActiveToBlank();
+      store.setActiveView('plan');
+    }
+  });
+  document.getElementById('btn-dismiss-demo')?.addEventListener('click', () => {
+    store.demoBannerDismissed = true;
+    store.emit();
+  });
+
+  // Snapshot modal
+  const openSnapshot = () => {
+    const modal = document.getElementById('snapshot-modal');
+    const body = document.getElementById('snapshot-body');
+    renderSnapshotBody(body, store);
+    modal.hidden = false;
+  };
+  document.getElementById('btn-snapshot')?.addEventListener('click', openSnapshot);
+  document.getElementById('mobile-snapshot')?.addEventListener('click', () => {
+    document.getElementById('mobile-drawer').hidden = true;
+    openSnapshot();
+  });
+  document.getElementById('btn-print-snapshot')?.addEventListener('click', () => window.print());
+
+  // Backup / Restore modal
+  const openBackup = () => {
+    document.getElementById('backup-msg').textContent = '';
+    const restoreSec = document.getElementById('backup-restore-section');
+    if (restoreSec) restoreSec.hidden = !store.canEdit;
+    document.getElementById('backup-modal').hidden = false;
+  };
+  document.getElementById('btn-saveload')?.addEventListener('click', openBackup);
+  document.getElementById('sidebar-saveload')?.addEventListener('click', openBackup);
+  document.getElementById('mobile-backup')?.addEventListener('click', () => {
+    document.getElementById('mobile-drawer').hidden = true;
+    openBackup();
+  });
+
+  document.getElementById('btn-export-json')?.addEventListener('click', () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(`meridian-backup-${stamp}.json`, store.exportJsonBackup(), 'application/json');
+  });
+
+  document.getElementById('btn-copy-json')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(store.exportJsonBackup());
+      document.getElementById('backup-msg').textContent = 'Copied full JSON backup to clipboard.';
+    } catch {
+      document.getElementById('backup-msg').textContent = 'Clipboard unavailable — use Download JSON Backup instead.';
+    }
+  });
+
+  document.getElementById('import-json-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !store.canEdit) return;
+    try {
+      const text = await file.text();
+      await store.importJsonBackup(text);
+      document.getElementById('backup-msg').textContent = 'Backup restored into your private scenarios.';
+    } catch (err) {
+      document.getElementById('backup-msg').textContent = `Restore failed: ${err.message}`;
+    }
+  });
+
+  document.getElementById('btn-import-json-text')?.addEventListener('click', async () => {
+    const text = document.getElementById('import-json-text').value.trim();
+    if (!text || !store.canEdit) return;
+    try {
+      await store.importJsonBackup(text);
+      document.getElementById('import-json-text').value = '';
+      document.getElementById('backup-msg').textContent = 'Pasted JSON restored successfully.';
+    } catch (err) {
+      document.getElementById('backup-msg').textContent = `Restore failed: ${err.message}`;
+    }
+  });
+
+  // Modal close handlers + Escape key
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-close-modal');
+      document.getElementById(id).hidden = true;
+    });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.querySelectorAll('.modal-backdrop').forEach((m) => { m.hidden = true; });
+    }
+  });
+
+  store.subscribe(() => renderApp(store));
+  store.onSaveStatusChange(() => updateSaveStatusUi(store));
+}
+
+function updateSaveStatusUi(store) {
+  const savePill = document.getElementById('save-status');
+  if (savePill) {
+    savePill.className = 'save-pill';
+    if (store.isReadOnly) {
+      savePill.textContent = 'View Only';
+    } else if (store.saveState === 'saving') {
+      savePill.classList.add('saving');
+      savePill.textContent = 'Auto-saving…';
+    } else if (store.saveState === 'unsaved') {
+      savePill.classList.add('saving');
+      savePill.textContent = 'Draft saved locally';
+    } else if (store.saveState === 'recovered') {
+      savePill.classList.add('saving');
+      savePill.textContent = 'Recovered edits · Syncing…';
+    } else if (store.saveState === 'error') {
+      savePill.classList.add('error');
+      savePill.textContent = 'Saved locally (Retry)';
+    } else {
+      const stamp = store.lastSavedAt
+        ? ` · ${new Date(store.lastSavedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+        : '';
+      savePill.textContent = `Auto-saved${stamp}`;
+    }
+  }
+
+  const errBanner = document.getElementById('sync-error-banner');
+  if (errBanner) {
+    if (store.saveError) {
+      errBanner.textContent = `Sync notice (edits are safely preserved locally and will auto-retry): ${store.saveError}`;
+      errBanner.hidden = false;
+    } else {
+      errBanner.hidden = true;
+    }
+  }
+}
+
+// Enforce strict UI read-only lock for Regular Users (role === 'user') while preserving pure inspection controls
+function applyReadOnlyUiLock(root, isReadOnly) {
+  root.classList.toggle('readonly-mode', isReadOnly);
+  if (!isReadOnly) return;
+
+  const allowedReadControls = new Set([
+    'cf-age-slider',
+    'cf-person-filter',
+    'btn-export-csv',
+    'btn-export-ics',
+    'ov-go-plan',
+    'ov-open-snapshot',
+    'btn-jump-tab5',
+    'btn-edit-housing-breakdown',
+    'btn-manage-income',
+  ]);
+
+  root.querySelectorAll('input, select, textarea, button').forEach((el) => {
+    if (allowedReadControls.has(el.id)) return;
+    if (
+      el.hasAttribute('data-plan-tab') ||
+      el.hasAttribute('data-alert-cat') ||
+      el.hasAttribute('data-open-sc') ||
+      el.hasAttribute('data-pick-age') ||
+      el.classList.contains('watch-demo-btn')
+    ) {
+      return;
+    }
+    el.disabled = true;
+    el.setAttribute('title', 'Read-only access — ask the account owner for Admin access to edit.');
+  });
+}
+
+function renderApp(store) {
+  if (!store.initialized) {
+    document.getElementById('view-root').innerHTML =
+      '<div class="card"><p class="muted-sm">Loading your private retirement workspace…</p></div>';
+    return;
+  }
+
+  // Owner-only Account Management nav visibility
+  const navAccounts = document.getElementById('nav-accounts');
+  const mobileAccounts = document.getElementById('mobile-nav-accounts');
+  if (navAccounts) navAccounts.hidden = !store.isOwner;
+  if (mobileAccounts) mobileAccounts.hidden = !store.isOwner;
+  if (store.activeView === 'accounts' && !store.isOwner) {
+    store.activeView = 'overview';
+  }
+
+  // Role badge & Read-only banner
+  const rolePill = document.getElementById('role-pill');
+  const roBanner = document.getElementById('readonly-banner');
+  if (rolePill) {
+    if (store.isReadOnly) {
+      rolePill.className = 'badge badge-blue';
+      rolePill.textContent = 'Read-Only';
+      rolePill.hidden = false;
+    } else if (store.userRole === 'admin') {
+      rolePill.className = 'badge badge-green';
+      rolePill.textContent = 'Admin';
+      rolePill.hidden = false;
+    } else {
+      rolePill.hidden = true;
+    }
+  }
+  if (roBanner) roBanner.hidden = !store.isReadOnly;
+
+  // Hover Help body flag, toggle button, & active banner
+  document.body.classList.toggle('hover-help-on', store.hoverHelp);
+  const hhBtn = document.getElementById('btn-hover-help');
+  const hhLbl = document.getElementById('hover-help-label');
+  const hhBanner = document.getElementById('hover-help-banner');
+  if (hhBtn) hhBtn.classList.toggle('active', store.hoverHelp);
+  if (hhLbl) hhLbl.textContent = store.hoverHelp ? 'Hover Help: ON' : 'Hover Help: OFF';
+  if (hhBanner) hhBanner.hidden = !store.hoverHelp;
+  if (!store.hoverHelp) {
+    const hhCard = document.getElementById('hover-help-card');
+    if (hhCard) hhCard.hidden = true;
+    document.querySelectorAll('.hh-hovered').forEach((el) => el.classList.remove('hh-hovered'));
+  }
+
+  // Scenario selector
+  const sel = document.getElementById('scenario-select');
+  if (sel) {
+    sel.innerHTML = store.scenarios
+      .map((s) => `<option value="${esc(s.id)}" ${s.id === store.activePlanId ? 'selected' : ''}>${esc(s.name)}</option>`)
+      .join('');
+  }
+
+  // Demo pill & banner (hide edit prompts for read-only users)
+  const isDemo = Boolean(store.activeScenario?.isDemo);
+  const demoPill = document.getElementById('demo-pill');
+  const demoBanner = document.getElementById('demo-banner');
+  if (demoPill) demoPill.hidden = !isDemo;
+  if (demoBanner) demoBanner.hidden = !isDemo || store.demoBannerDismissed || store.isReadOnly;
+
+  // Save pill & sync status banner
+  updateSaveStatusUi(store);
+
+  // Dollar mode toggle buttons
+  document.querySelectorAll('[data-dollar]').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-dollar') === store.dollarMode);
+  });
+
+  // Active nav highlighting
+  document.querySelectorAll('#sidebar-nav [data-view], #mobile-tabbar [data-view]').forEach((el) => {
+    el.classList.toggle('active', el.getAttribute('data-view') === store.activeView);
+  });
+
+  // Upcoming 2-year alerts badge
+  const today = new Date().toISOString().slice(0, 10);
+  const twoYrsOut = `${new Date().getFullYear() + 2}-12-31`;
+  const soonCount = computeMilestones(store.activePlan).filter((m) => m.date >= today && m.date <= twoYrsOut).length;
+  const badge = document.getElementById('nav-alerts-badge');
+  if (badge) badge.textContent = String(soonCount);
+
+  // Render active view
+  const root = document.getElementById('view-root');
+  if (store.activeView === 'overview') renderOverviewView(root, store);
+  else if (store.activeView === 'plan') renderPlanView(root, store);
+  else if (store.activeView === 'cashflow') renderCashFlowView(root, store);
+  else if (store.activeView === 'roth') renderRothView(root, store);
+  else if (store.activeView === 'withdrawals') renderWithdrawalsView(root, store);
+  else if (store.activeView === 'medicare') renderMedicareLtcView(root, store);
+  else if (store.activeView === 'alerts') renderAlertsView(root, store);
+  else if (store.activeView === 'scenarios') renderScenariosView(root, store);
+
+  applyReadOnlyUiLock(root, store.isReadOnly);
+}
+
+function setupChartTooltips() {
+  const tipEl = document.getElementById('chart-tooltip');
+  if (!tipEl) return;
+  let activeGuide = null;
+
+  const hideGuide = () => {
+    if (activeGuide) {
+      activeGuide.style.opacity = '0';
+      activeGuide = null;
+    }
+  };
+
+  document.addEventListener('mousemove', (e) => {
+    const target = e.target.closest('[data-tip]');
+    if (!target) {
+      tipEl.hidden = true;
+      hideGuide();
+      return;
+    }
+    const raw = target.getAttribute('data-tip') || '';
+    tipEl.innerHTML = raw.split('|').map((line, i) => (i === 0 ? `<strong>${esc(line)}</strong>` : `<div>${esc(line)}</div>`)).join('');
+    tipEl.hidden = false;
+    const tipW = tipEl.offsetWidth || 260;
+    const tipH = tipEl.offsetHeight || 120;
+    const x = e.clientX + 16 + tipW > window.innerWidth - 10 ? e.clientX - tipW - 14 : e.clientX + 14;
+    const y = e.clientY + 16 + tipH > window.innerHeight - 10 ? e.clientY - tipH - 14 : e.clientY + 14;
+    tipEl.style.left = `${Math.max(10, x)}px`;
+    tipEl.style.top = `${Math.max(10, y)}px`;
+
+    // Drive active SVG hover crosshair & coordinate dots when present
+    const xAttr = target.getAttribute('data-x');
+    const svg = target.closest('svg');
+    const guide = svg?.querySelector('.chart-hover-guide');
+    if (guide && xAttr !== null) {
+      if (activeGuide && activeGuide !== guide) activeGuide.style.opacity = '0';
+      activeGuide = guide;
+      const line = guide.querySelector('.hover-crosshair');
+      if (line) {
+        line.setAttribute('x1', xAttr);
+        line.setAttribute('x2', xAttr);
+      }
+      const dotsAttr = target.getAttribute('data-dots');
+      if (dotsAttr) {
+        const yVals = dotsAttr.split(',');
+        const circles = guide.querySelectorAll('.hover-dot');
+        circles.forEach((c, idx) => {
+          const yv = yVals[idx];
+          if (yv !== undefined && yv !== '') {
+            c.setAttribute('cx', xAttr);
+            c.setAttribute('cy', yv);
+            c.style.display = '';
+          } else {
+            c.style.display = 'none';
+          }
+        });
+      }
+      guide.style.opacity = '1';
+    } else {
+      hideGuide();
+    }
+  });
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+}

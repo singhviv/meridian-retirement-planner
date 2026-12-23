@@ -1,0 +1,443 @@
+import { esc, fmtCompact, fmtMoney, displayAmount } from '../format.js';
+import { renderFanChart, renderHistoricalCrashChart } from '../../charts/svgCharts.js';
+import { runHistoricalCrashStressTests } from '../../engine/monteCarlo.js';
+import { analyzeWidowTaxTrap, ROTH_POLICIES, WITHDRAWAL_METHODS } from '../../engine/optimizers.js';
+import { getOperatingExpenseTotal } from '../../data/defaults.js';
+import { getDemoVideoForView } from '../../data/demoVideos.js';
+import {
+  captureAdvisorSnapshot,
+  isChoiceAdvisorEnabled,
+  setChoiceAdvisorEnabled,
+  showChoiceAdvisor,
+  ROTH_POLICY_HINTS,
+  WITHDRAWAL_METHOD_HINTS,
+} from '../choiceAdvisor.js';
+
+export function renderOverviewView(root, store) {
+  const plan = store.activePlan;
+  const dm = store.dollarMode;
+  const mc = store.getCachedMc();
+  const base = mc.base;
+  const sum = base.summary;
+  const inflEnd = sum.finalInflFactor || 1;
+  const demo = getDemoVideoForView('overview');
+
+  const medEnd = displayAmount(mc.medianEndingReal, inflEnd, dm);
+  const p10End = displayAmount(mc.p10EndingReal, inflEnd, dm);
+  const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : (sum.lifetimeTaxPlusIrmaaNominal ?? displayAmount(sum.lifetimeTaxPlusIrmaaReal, inflEnd * 0.65, dm));
+  const lifeIrmaa = dm === 'today' ? sum.lifetimeIrmaaReal : (sum.lifetimeIrmaaNominal ?? displayAmount(sum.lifetimeIrmaaReal, inflEnd * 0.65, dm));
+  const heirLeg = displayAmount(sum.heirAfterTaxReal, inflEnd, dm);
+
+  const crashes = runHistoricalCrashStressTests(plan);
+  const widow = analyzeWidowTaxTrap(plan, base);
+
+  const baseAnnualSpend = (plan.expenses.buckets || []).reduce((acc, b) => {
+    const val = b.syncedToPrimary && plan.realEstate.primary.syncToHousingBucket
+      ? getOperatingExpenseTotal(plan.realEstate.primary.expenseBreakdown)
+      : Number(b.annual) || 0;
+    return acc + val;
+  }, 0);
+
+  const successClass = mc.successRate >= 90 ? 'good' : mc.successRate >= 75 ? 'warn' : 'bad';
+  const hasSpouse = !!plan.household.includeSpouse;
+  const pName = (plan.household.primary.name || 'Primary').trim();
+  const sName = (plan.household.spouse?.name || 'Spouse').trim();
+  const pRetAge = Number(plan.household.primary.retireAge) || 60;
+  const sRetAge = hasSpouse ? Number(plan.household.spouse?.retireAge) || 58 : null;
+  const advisorOn = isChoiceAdvisorEnabled();
+  const surviveCount = crashes.filter((c) => c.survived).length;
+
+  // Plain-English Plan Health Takeaway
+  let takeawayTitle = 'On Solid Footing:';
+  let takeawayText = `Your spendable accounts last through Age ${sum.finalAge} in ${mc.successRate}% of market futures (${surviveCount}/4 historical crashes survive). Drag any knob below to test trade-offs live.`;
+  if (mc.successRate < 75) {
+    takeawayTitle = 'Action Recommended:';
+    takeawayText = `${mc.successRate}% readiness is below the 85% safety target (${surviveCount}/4 historical crashes survive). Try nudging either retirement age +1–2 yrs, switching to Guardrails or 3-Bucket Shield, or trimming annual spending — each change pops up Pros & Cons.`;
+  } else if (mc.successRate < 85) {
+    takeawayTitle = 'Watch Margin:';
+    takeawayText = `${mc.successRate}% readiness works in most paths (${surviveCount}/4 historical crashes survive), but a small tweak — like +1 working year, Guardrails, or capping Roth below IRMAA — can push you past 85%+.`;
+  }
+
+  const fmtCrashOutcome = (c) => {
+    if (c.survived) return 'Survives';
+    const pTag = `${pName} ${c.depletedAge}`;
+    const sTag = hasSpouse && c.depletedSpouseAge != null ? ` (${sName} ${c.depletedSpouseAge})` : '';
+    return `Depletes @ ${pTag}${sTag}`;
+  };
+
+  root.innerHTML = `
+    <div class="view-header">
+      <div>
+        <h1 class="view-title">Retirement Overview</h1>
+        <p class="view-subtitle">Live 500-trial Monte Carlo forecast, historical crash stress tests, and quick what-if levers (${dm === 'today' ? "Today's $" : "Future $"}).</p>
+      </div>
+      <div class="btn-row">
+        ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+        <button type="button" class="btn btn-secondary" id="ov-open-snapshot">Executive Snapshot</button>
+        <button type="button" class="btn btn-primary" id="ov-go-plan">Edit Plan Inputs</button>
+      </div>
+    </div>
+
+    <div class="grid-4">
+      <div class="kpi-card" data-help="kpi-success">
+        <div class="kpi-label">Monte Carlo Readiness <span class="hh-q">?</span></div>
+        <div class="kpi-value ${successClass}">${mc.successRate}%</div>
+        <div class="kpi-sub">500 correlated market trials · Retire @ ${hasSpouse ? `${esc(pName)} ${pRetAge} / ${esc(sName)} ${sRetAge}` : pRetAge}</div>
+      </div>
+      <div class="kpi-card" data-help="kpi-ending">
+        <div class="kpi-label">Median Ending Portfolio <span class="hh-q">?</span></div>
+        <div class="kpi-value">${esc(fmtCompact(medEnd))}</div>
+        <div class="kpi-sub">Spendable accounts only · P10 Floor: <strong>${esc(fmtCompact(p10End))}</strong></div>
+      </div>
+      <div class="kpi-card" data-help="kpi-taxes">
+        <div class="kpi-label">Lifetime Taxes + IRMAA <span class="hh-q">?</span></div>
+        <div class="kpi-value">${esc(fmtCompact(lifeTax))}</div>
+        <div class="kpi-sub">IRMAA: ${esc(fmtCompact(lifeIrmaa))} (${sum.irmaaYears} yrs)</div>
+      </div>
+      <div class="kpi-card" data-help="kpi-legacy">
+        <div class="kpi-label">Heir After-Tax Legacy <span class="hh-q">?</span></div>
+        <div class="kpi-value good">${esc(fmtCompact(heirLeg))}</div>
+        <div class="kpi-sub">Incl. Real Estate · ${sum.heirTaxFreeSharePct}% tax-free / stepped-up</div>
+      </div>
+    </div>
+
+    <div class="plan-summary-strip ${successClass}">
+      <div class="plan-summary-main">
+        <strong>${esc(takeawayTitle)}</strong>
+        <span>${esc(takeawayText)}</span>
+      </div>
+      <span class="plan-summary-note">Tip: Press <strong>?</strong> for live number breakdowns on any card</span>
+    </div>
+
+    <div class="grid-2-1">
+      <div class="card" data-help="chart-fan">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Portfolio Projection &amp; Confidence Bands <span class="hh-q">?</span></h2>
+            <p class="card-subtitle">Hover over any year to inspect P90, P50 Median, P10 Stress Floor, and Cumulative Lifetime Taxes + IRMAA.</p>
+          </div>
+          <span class="badge badge-green">${dm === 'today' ? "Today's $" : "Future Nominal $"}</span>
+        </div>
+        ${renderFanChart(mc.bands, pRetAge, dm, {
+          primaryName: pName,
+          spouseRetireAge: sRetAge,
+          spouseName: sName,
+        })}
+      </div>
+
+      <div class="card" data-help="card-whatif">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Quick What-If Sandbox <span class="hh-q">?</span></h2>
+            <p class="card-subtitle">Adjust any knob for live feedback + Pros &amp; Cons.</p>
+          </div>
+          <button type="button" id="ov-toggle-advisor" class="advisor-toggle-pill ${advisorOn ? 'active' : ''}" title="Toggle live Pros & Cons popup when changing control knobs">
+            ⚖️ Trade-Off Tips: ${advisorOn ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <span class="slider-label-with-dot">${hasSpouse ? '<span class="slider-dot" style="background:var(--amber)"></span>' : ''}${esc(pName)} Retirement Age</span>
+            <strong id="ov-ret-val"${hasSpouse ? ' style="color:var(--amber)"' : ''}>Age ${pRetAge}</strong>
+          </div>
+          <input type="range" id="ov-ret-slider"${hasSpouse ? ' class="slider-amber"' : ''} min="45" max="75" step="1" value="${pRetAge}" />
+        </div>
+
+        ${
+          hasSpouse
+            ? `
+        <div class="slider-group">
+          <div class="slider-header">
+            <span class="slider-label-with-dot"><span class="slider-dot" style="background:var(--blue)"></span>${esc(sName)} Retirement Age</span>
+            <strong id="ov-spouse-ret-val" style="color:var(--blue)">Age ${sRetAge}</strong>
+          </div>
+          <input type="range" id="ov-spouse-ret-slider" class="slider-blue" min="45" max="75" step="1" value="${sRetAge}" />
+        </div>`
+            : ''
+        }
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>Annual Base Spending</span>
+            <strong id="ov-spend-val">${esc(fmtMoney(baseAnnualSpend))}/yr</strong>
+          </div>
+          <input type="range" id="ov-spend-slider" min="40000" max="300000" step="2000" value="${Math.min(300000, Math.max(40000, Math.round(baseAnnualSpend)))}" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>Retirement Target Equities</span>
+            <strong id="ov-eq-val">${plan.portfolio.targetEquityPct}% Equities</strong>
+          </div>
+          <input type="range" id="ov-eq-slider" min="25" max="90" step="5" value="${plan.portfolio.targetEquityPct}" />
+        </div>
+
+        <div class="field" style="margin-bottom:12px">
+          <label for="ov-roth-select">Roth Conversion Policy</label>
+          <select id="ov-roth-select">
+            ${ROTH_POLICIES.map(
+              (p) => `<option value="${p.id}" ${plan.strategy.rothPolicy === p.id ? 'selected' : ''}>${esc(p.name)}</option>`
+            ).join('')}
+          </select>
+          <div class="field-hint">${esc(ROTH_POLICY_HINTS[plan.strategy.rothPolicy] || '')}</div>
+        </div>
+
+        <div class="field">
+          <label for="ov-wd-select">Withdrawal Strategy</label>
+          <select id="ov-wd-select">
+            ${WITHDRAWAL_METHODS.map(
+              (w) => `<option value="${w.id}" ${plan.strategy.withdrawalMethod === w.id ? 'selected' : ''}>${esc(w.name)}</option>`
+            ).join('')}
+          </select>
+          <div class="field-hint">${esc(WITHDRAWAL_METHOD_HINTS[plan.strategy.withdrawalMethod] || '')}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card" data-help="card-crashes">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Historical Crash Stress Tester <span class="hh-q">?</span></h2>
+            <p class="card-subtitle">Replays retirement day 1 into history's four worst bear markets. Hover any year to inspect exact portfolio values.</p>
+          </div>
+          <span class="badge ${crashes.every((c) => c.survived) ? 'badge-green' : 'badge-amber'}">
+            ${surviveCount} / 4 Survive
+          </span>
+        </div>
+        ${renderHistoricalCrashChart(crashes, dm, {
+          primaryName: pName,
+          spouseName: hasSpouse ? sName : null,
+        })}
+        <div class="table-wrap" style="margin-top:12px">
+          <table class="data-table">
+            <thead>
+              <tr><th>Historical Era</th><th>Outcome</th><th class="num">Ending Portfolio</th></tr>
+            </thead>
+            <tbody>
+              ${crashes
+                .map(
+                  (c) => `
+                  <tr>
+                    <td><strong>${esc(c.name)}</strong><div class="muted-sm">${esc(c.summary)}</div></td>
+                    <td><span class="badge ${c.survived ? 'badge-green' : 'badge-red'}">${esc(fmtCrashOutcome(c))}</span></td>
+                    <td class="num"><strong>${esc(fmtCompact(displayAmount(c.endingPortfolioReal, inflEnd, dm)))}</strong></td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" data-help="card-widow">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Widow's Tax Trap &amp; Survivor Stress Test <span class="hh-q">?</span></h2>
+            <p class="card-subtitle">Models early loss of one spouse shifting MFJ → Single (halving brackets &amp; IRMAA cliffs).</p>
+          </div>
+          ${
+            widow.applicable
+              ? `<span class="badge ${widow.survives ? 'badge-green' : 'badge-red'}">${widow.survives ? 'Survivor Funded' : 'Shortfall Risk'}</span>`
+              : '<span class="badge">Single Plan</span>'
+          }
+        </div>
+        ${
+          widow.applicable
+            ? `
+            <div class="callout ${widow.taxDeltaReal > 50000 ? 'callout-amber' : 'callout-green'}">
+              If <strong>${esc(widow.spouseName)}</strong> passes when <strong>${esc(widow.primaryName)}</strong> is <strong>Age ${widow.stressAge}</strong>, filing status drops to Single, the smaller Social Security check ends, and RMDs persist on the full Pre-Tax IRA.
+            </div>
+            <div class="snapshot-kv-row"><span>Baseline Couple Taxes + IRMAA</span><strong class="num">${esc(fmtMoney(widow.baseTaxesReal))}</strong></div>
+            <div class="snapshot-kv-row"><span>Survivor Scenario Taxes + IRMAA</span><strong class="num">${esc(fmtMoney(widow.widowTaxesReal))}</strong></div>
+            <div class="snapshot-kv-row"><span>Widow's Tax Trap Impact</span><strong class="num" style="color:${widow.taxDeltaReal > 0 ? 'var(--red)' : 'var(--accent)'}">${widow.taxDeltaReal >= 0 ? '+' : ''}${esc(fmtMoney(widow.taxDeltaReal))}</strong></div>
+            <div class="snapshot-kv-row"><span>Survivor IRMAA Exposure</span><strong class="num">${esc(fmtMoney(widow.widowIrmaaReal))} (vs ${esc(fmtMoney(widow.baseIrmaaReal))})</strong></div>
+            <div class="snapshot-kv-row"><span>Survivor Ending Portfolio</span><strong class="num">${esc(fmtCompact(widow.widowEndingReal))}</strong></div>
+            <p class="muted-sm" style="margin-top:12px">Tip: Proactive MFJ Roth conversions in the early-retirement window shrink Pre-Tax IRAs while both spouses are alive and MFJ brackets are twice as wide.</p>
+          `
+            : `<p class="muted-sm">Enable "Include Spouse" in Your Plan → Tab 1 to run the couple-to-survivor Widow's Tax Trap stress test.</p>`
+        }
+      </div>
+    </div>
+  `;
+
+  root.querySelector('#ov-go-plan')?.addEventListener('click', () => store.setActiveView('plan'));
+  root.querySelector('#ov-open-snapshot')?.addEventListener('click', () => {
+    document.getElementById('btn-snapshot')?.click();
+  });
+  root.querySelector('#ov-toggle-advisor')?.addEventListener('click', (e) => {
+    const next = !isChoiceAdvisorEnabled();
+    setChoiceAdvisorEnabled(next);
+    e.currentTarget.classList.toggle('active', next);
+    e.currentTarget.textContent = `⚖️ Trade-Off Tips: ${next ? 'ON' : 'OFF'}`;
+  });
+
+  // Live Quick What-If bindings with before/after Pros & Cons Advisor popup + 1-click Undo
+  const retSlider = root.querySelector('#ov-ret-slider');
+  const retValEl = root.querySelector('#ov-ret-val');
+  retSlider?.addEventListener('input', (e) => {
+    if (retValEl) retValEl.textContent = `Age ${e.target.value}`;
+  });
+  retSlider?.addEventListener('change', (e) => {
+    const newAge = parseInt(e.target.value, 10);
+    const oldAge = Number(store.activePlan.household.primary.retireAge);
+    const oldRothStart = store.activePlan.strategy.rothStartAge;
+    if (newAge === oldAge) return;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => {
+      p.household.primary.retireAge = newAge;
+      if (p.strategy.rothStartAge === oldAge) p.strategy.rothStartAge = newAge;
+    });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'retireAge',
+      params: { personName: pName, oldAge, newAge },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => {
+        store.mutateActivePlan((p) => {
+          p.household.primary.retireAge = oldAge;
+          p.strategy.rothStartAge = oldRothStart;
+        });
+      },
+    });
+  });
+
+  const spouseRetSlider = root.querySelector('#ov-spouse-ret-slider');
+  const spouseRetValEl = root.querySelector('#ov-spouse-ret-val');
+  spouseRetSlider?.addEventListener('input', (e) => {
+    if (spouseRetValEl) spouseRetValEl.textContent = `Age ${e.target.value}`;
+  });
+  spouseRetSlider?.addEventListener('change', (e) => {
+    const newAge = parseInt(e.target.value, 10);
+    const oldAge = Number(store.activePlan.household.spouse?.retireAge);
+    if (newAge === oldAge) return;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => {
+      if (p.household.spouse) p.household.spouse.retireAge = newAge;
+    });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'retireAge',
+      params: { personName: sName, oldAge, newAge },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => {
+        store.mutateActivePlan((p) => {
+          if (p.household.spouse) p.household.spouse.retireAge = oldAge;
+        });
+      },
+    });
+  });
+
+  const spendSlider = root.querySelector('#ov-spend-slider');
+  const spendValEl = root.querySelector('#ov-spend-val');
+  spendSlider?.addEventListener('input', (e) => {
+    if (spendValEl) spendValEl.textContent = `${fmtMoney(parseInt(e.target.value, 10))}/yr`;
+  });
+  spendSlider?.addEventListener('change', (e) => {
+    const targetTotal = parseInt(e.target.value, 10);
+    const oldTotal = Math.round(baseAnnualSpend);
+    if (Math.abs(targetTotal - oldTotal) < 500) return;
+    const prevBuckets = JSON.parse(JSON.stringify(store.activePlan.expenses.buckets));
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => {
+      const current = p.expenses.buckets.reduce((s, b) => s + (Number(b.annual) || 0), 0);
+      const diff = targetTotal - current;
+      const disc = p.expenses.buckets.find((b) => !b.essential) || p.expenses.buckets[p.expenses.buckets.length - 1];
+      if (disc) disc.annual = Math.max(2000, Math.round((Number(disc.annual) || 0) + diff));
+    });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'spending',
+      params: { oldVal: oldTotal, newVal: targetTotal },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => {
+        store.mutateActivePlan((p) => {
+          p.expenses.buckets = prevBuckets;
+        });
+      },
+    });
+  });
+
+  const eqSlider = root.querySelector('#ov-eq-slider');
+  const eqValEl = root.querySelector('#ov-eq-val');
+  eqSlider?.addEventListener('input', (e) => {
+    if (eqValEl) eqValEl.textContent = `${e.target.value}% Equities`;
+  });
+  eqSlider?.addEventListener('change', (e) => {
+    const eq = parseInt(e.target.value, 10);
+    const oldEq = Number(store.activePlan.portfolio.targetEquityPct);
+    const oldBond = Number(store.activePlan.portfolio.targetBondPct);
+    const oldCash = Number(store.activePlan.portfolio.targetCashPct);
+    if (eq === oldEq) return;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => {
+      p.portfolio.targetEquityPct = eq;
+      p.portfolio.targetBondPct = Math.max(0, 95 - eq);
+      p.portfolio.targetCashPct = 5;
+    });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'equities',
+      params: { oldVal: oldEq, newVal: eq },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => {
+        store.mutateActivePlan((p) => {
+          p.portfolio.targetEquityPct = oldEq;
+          p.portfolio.targetBondPct = oldBond;
+          p.portfolio.targetCashPct = oldCash;
+        });
+      },
+    });
+  });
+
+  root.querySelector('#ov-roth-select')?.addEventListener('change', (e) => {
+    const newPolicy = e.target.value;
+    const oldPolicy = store.activePlan.strategy.rothPolicy;
+    if (newPolicy === oldPolicy) return;
+    const policyName = ROTH_POLICIES.find((p) => p.id === newPolicy)?.name || newPolicy;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => {
+      p.strategy.rothPolicy = newPolicy;
+    });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'rothPolicy',
+      params: { newPolicy, policyName },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => {
+        store.mutateActivePlan((p) => {
+          p.strategy.rothPolicy = oldPolicy;
+        });
+      },
+    });
+  });
+
+  root.querySelector('#ov-wd-select')?.addEventListener('change', (e) => {
+    const newMethod = e.target.value;
+    const oldMethod = store.activePlan.strategy.withdrawalMethod;
+    if (newMethod === oldMethod) return;
+    const methodName = WITHDRAWAL_METHODS.find((w) => w.id === newMethod)?.name || newMethod;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => {
+      p.strategy.withdrawalMethod = newMethod;
+    });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'withdrawalMethod',
+      params: { newMethod, methodName },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => {
+        store.mutateActivePlan((p) => {
+          p.strategy.withdrawalMethod = oldMethod;
+        });
+      },
+    });
+  });
+}

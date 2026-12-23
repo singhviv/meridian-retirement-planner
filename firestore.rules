@@ -1,0 +1,170 @@
+rules_version = '2';
+
+// Multi-Tenant Per-User Isolation Rules for Meridian Retirement Planner (Public Cloud Edition)
+// Every signed-in Google user owns strictly their own retirementPlans and userSettings documents.
+// Cross-user reads, lists, updates, and deletes are denied by default.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isAuthenticated()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerUid(uid) {
+      return hasVerifiedEmail() && request.auth.uid == uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidIsoTimestamp(ts) {
+      return ts is string
+        && ts.size() >= 19
+        && ts.size() <= 40
+        && ts.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.Z+-]+$");
+    }
+
+    function isValidSummary(summary) {
+      return summary is map
+        && summary.keys().hasAll([
+          'successRate',
+          'medianEnding',
+          'p10Ending',
+          'lifetimeTaxes',
+          'heirLegacy',
+          'portfolioTotal'
+        ])
+        && summary.keys().hasOnly([
+          'successRate',
+          'medianEnding',
+          'p10Ending',
+          'lifetimeTaxes',
+          'heirLegacy',
+          'portfolioTotal'
+        ])
+        && summary.successRate is number
+        && summary.medianEnding is number
+        && summary.p10Ending is number
+        && summary.lifetimeTaxes is number
+        && summary.heirLegacy is number
+        && summary.portfolioTotal is number;
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'ownerEmail',
+          'name',
+          'isDemo',
+          'schemaVersion',
+          'planData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ownerEmail',
+          'lastEditedByEmail',
+          'name',
+          'isDemo',
+          'schemaVersion',
+          'planData',
+          'summary',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && isValidEmail(data.ownerEmail)
+        && data.ownerEmail.lower() == request.auth.token.email.lower()
+        && (!('lastEditedByEmail' in data) || (isValidEmail(data.lastEditedByEmail) && data.lastEditedByEmail.lower() == request.auth.token.email.lower()))
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.isDemo is bool
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 10000
+        && data.planData is string
+        && data.planData.size() >= 2
+        && data.planData.size() <= 200000
+        && (!('summary' in data) || isValidSummary(data.summary))
+        && isValidIsoTimestamp(data.createdAt)
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'ownerEmail',
+          'dollarMode',
+          'theme',
+          'activePlanId',
+          'hoverHelp',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ownerEmail',
+          'dollarMode',
+          'theme',
+          'activePlanId',
+          'hoverHelp',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidEmail(data.ownerEmail)
+        && data.ownerEmail.lower() == request.auth.token.email.lower()
+        && data.dollarMode in ['today', 'future']
+        && data.theme in ['light', 'dark']
+        && data.activePlanId is string
+        && data.activePlanId.size() <= 120
+        && data.hoverHelp is bool
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    match /retirementPlans/{planId} {
+      allow get, list: if hasVerifiedEmail() && resource.data.ownerId == request.auth.uid;
+      allow create: if hasVerifiedEmail()
+        && planId.size() >= 1
+        && planId.size() <= 128
+        && isValidPlan(request.resource.data);
+      allow update: if hasVerifiedEmail()
+        && resource.data.ownerId == request.auth.uid
+        && isValidPlan(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'ownerEmail', 'createdAt']);
+      allow delete: if hasVerifiedEmail() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /userSettings/{userId} {
+      allow get: if isOwnerUid(userId);
+      allow list: if false;
+      allow create: if isOwnerUid(userId) && isValidSettings(request.resource.data, userId);
+      allow update: if isOwnerUid(userId)
+        && isValidSettings(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['ownerId', 'ownerEmail']);
+      allow delete: if isOwnerUid(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
