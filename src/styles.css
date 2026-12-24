@@ -1,23 +1,35 @@
 :root {
+  color-scheme: light;
   --bg: #f6f5f0;
   --surface: #ffffff;
   --surface-soft: #fbfaf7;
   --surface-hover: #f3f1ea;
+  --bg-soft: var(--surface-soft);
+  --bg-subtle: var(--surface-soft);
+  --surface-subtle: var(--surface-soft);
+  --surface-alt: var(--surface-soft);
+  --surface-2: var(--surface-soft);
   --border: #e5e2d9;
   --border-strong: #d3cec2;
   --text: #19241f;
   --text-secondary: #435049;
-  --muted: #66736c;
+  --text-soft: var(--text-secondary);
+  --muted: #5b6861;
+  --text-muted: var(--muted);
   --accent: #146148;
   --accent-hover: #0f4d38;
   --accent-soft: #e8f3ee;
   --accent-border: #c5dfd3;
+  --btn-primary-bg: #146148;
+  --btn-primary-hover: #0f4d38;
+  --btn-primary-text: #ffffff;
   --blue: #1d5fa7;
   --blue-soft: #eaf2fb;
   --amber: #9a5b08;
   --amber-soft: #fef4df;
   --amber-border: #f3d598;
   --red: #b42318;
+  --danger: var(--red);
   --red-soft: #feeceb;
   --red-border: #f7c5c0;
   --purple: #6b46c1;
@@ -35,29 +47,41 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #0d1520;
   --surface: #162130;
-  --surface-soft: #1b2839;
-  --surface-hover: #213146;
-  --border: #2a3a50;
-  --border-strong: #3c506b;
-  --text: #eef3f7;
-  --text-secondary: #c5d2df;
-  --muted: #8ea1b5;
-  --accent: #34b386;
-  --accent-hover: #2a9b73;
-  --accent-soft: rgba(52, 179, 134, 0.14);
-  --accent-border: rgba(52, 179, 134, 0.32);
-  --blue: #60a5fa;
-  --blue-soft: rgba(96, 165, 250, 0.14);
-  --amber: #f5b942;
-  --amber-soft: rgba(245, 185, 66, 0.14);
-  --amber-border: rgba(245, 185, 66, 0.35);
-  --red: #f87171;
-  --red-soft: rgba(248, 113, 113, 0.14);
-  --red-border: rgba(248, 113, 113, 0.35);
-  --purple: #a78bfa;
-  --purple-soft: rgba(167, 139, 250, 0.14);
+  --surface-soft: #1c2a3c;
+  --surface-hover: #23344a;
+  --bg-soft: var(--surface-soft);
+  --bg-subtle: var(--surface-soft);
+  --surface-subtle: var(--surface-soft);
+  --surface-alt: var(--surface-soft);
+  --surface-2: var(--surface-soft);
+  --border: #2c3e55;
+  --border-strong: #415673;
+  --text: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-soft: var(--text-secondary);
+  --muted: #9eb0c4;
+  --text-muted: var(--muted);
+  --accent: #4ade9d;
+  --accent-hover: #34c786;
+  --accent-soft: rgba(52, 179, 134, 0.16);
+  --accent-border: rgba(74, 222, 157, 0.36);
+  --btn-primary-bg: #167a59;
+  --btn-primary-hover: #1b936b;
+  --btn-primary-text: #ffffff;
+  --blue: #7cc0ff;
+  --blue-soft: rgba(96, 165, 250, 0.16);
+  --amber: #fbbf24;
+  --amber-soft: rgba(245, 185, 66, 0.16);
+  --amber-border: rgba(245, 185, 66, 0.38);
+  --red: #fca5a5;
+  --danger: var(--red);
+  --red-soft: rgba(248, 113, 113, 0.16);
+  --red-border: rgba(248, 113, 113, 0.38);
+  --purple: #c4b5fd;
+  --purple-soft: rgba(167, 139, 250, 0.16);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-md: 0 8px 26px rgba(0, 0, 0, 0.36);
   --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.52);
@@ -80,6 +104,11 @@ html, body {
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+  color: inherit;
 }
 
 .num, td.num, th.num {
@@ -539,12 +568,14 @@ html, body {
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: #ffffff;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: var(--btn-primary-bg);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
 }
 
 .btn-secondary {
@@ -601,8 +632,8 @@ html, body {
 }
 
 .hover-help-toggle.active .hh-dot {
-  background: var(--accent);
-  color: #fff;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
 }
 
 /* View Container — Full-Width Fluid Layout across all tabs */
@@ -848,7 +879,7 @@ html, body {
   color: var(--text-secondary);
 }
 
-.field input, .field select, .textarea, .input-inline {
+.field input, .field select, .textarea, .input-inline, .input {
   width: 100%;
   background: var(--surface);
   color: var(--text);
@@ -860,7 +891,7 @@ html, body {
   transition: border-color 0.14s, box-shadow 0.14s;
 }
 
-.field input:focus, .field select:focus, .textarea:focus, .input-inline:focus {
+.field input:focus, .field select:focus, .textarea:focus, .input-inline:focus, .input:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -1017,12 +1048,14 @@ table.data-table tr.row-warn {
 
 .strategy-card {
   background: var(--surface);
+  color: var(--text);
   border: 1.5px solid var(--border);
   border-radius: var(--radius-md);
   padding: 14px 16px;
   cursor: pointer;
   transition: border-color 0.14s, background 0.14s, transform 0.1s;
   text-align: left;
+  font-family: inherit;
 }
 
 .strategy-card:hover {
@@ -1037,10 +1070,15 @@ table.data-table tr.row-warn {
 .strategy-card h4 {
   margin: 0 0 6px;
   font-size: 14px;
+  color: var(--text);
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 6px;
+}
+
+.strategy-card strong {
+  color: var(--text);
 }
 
 /* Charts */
@@ -1127,7 +1165,7 @@ table.data-table tr.row-warn {
 }
 
 .heatmap-cell.optimal {
-  box-shadow: inset 0 0 0 2px #0a3d2c;
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 /* Preset Pills */
@@ -1598,15 +1636,15 @@ body.hover-help-on .hh-hovered {
 }
 
 .btn-primary.watch-demo-btn {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
 }
 
 .btn-primary.watch-demo-btn:hover {
-  background: #0f4c38;
-  border-color: #0f4c38;
-  color: #ffffff;
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
+  color: var(--btn-primary-text);
 }
 
 /* Mobile Tab Bar */
@@ -2407,8 +2445,8 @@ body.hover-help-on .hh-hovered {
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
 }
 
 .rbg-trigger-grid {
@@ -2523,9 +2561,9 @@ body.hover-help-on .hh-hovered {
 }
 
 .demo-chap-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
 }
 
 .demo-player-wrap {
