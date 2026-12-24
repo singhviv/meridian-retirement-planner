@@ -1,8 +1,8 @@
 import { esc, fmtCompact, fmtMoney, displayAmount } from '../format.js';
 import { renderFanChart, renderHistoricalCrashChart } from '../../charts/svgCharts.js';
 import { runHistoricalCrashStressTests } from '../../engine/monteCarlo.js';
-import { analyzeWidowTaxTrap, ROTH_POLICIES, WITHDRAWAL_METHODS } from '../../engine/optimizers.js';
-import { getOperatingExpenseTotal } from '../../data/defaults.js';
+import { analyzeWidowTaxTrap, ROTH_POLICIES, DRAWDOWN_ORDERS, SPENDING_POLICIES } from '../../engine/optimizers.js';
+import { getOperatingExpenseTotal, resolveWithdrawalConfig } from '../../data/defaults.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
 import {
   captureAdvisorSnapshot,
@@ -10,11 +10,13 @@ import {
   setChoiceAdvisorEnabled,
   showChoiceAdvisor,
   ROTH_POLICY_HINTS,
-  WITHDRAWAL_METHOD_HINTS,
+  DRAWDOWN_ORDER_HINTS,
+  SPENDING_POLICY_HINTS,
 } from '../choiceAdvisor.js';
 
 export function renderOverviewView(root, store) {
   const plan = store.activePlan;
+  const wdCfg = resolveWithdrawalConfig(plan);
   const dm = store.dollarMode;
   const mc = store.getCachedMc();
   const base = mc.base;
@@ -72,7 +74,7 @@ export function renderOverviewView(root, store) {
         <p class="view-subtitle">Live 500-trial Monte Carlo forecast, historical crash stress tests, and quick what-if levers (${dm === 'today' ? "Today's $" : "Future $"}).</p>
       </div>
       <div class="btn-row">
-        ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+        <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
         <button type="button" class="btn btn-secondary" id="ov-open-snapshot">Executive Snapshot</button>
         <button type="button" class="btn btn-primary" id="ov-go-plan">Edit Plan Inputs</button>
       </div>
@@ -183,15 +185,30 @@ export function renderOverviewView(root, store) {
           <div class="field-hint">${esc(ROTH_POLICY_HINTS[plan.strategy.rothPolicy] || '')}</div>
         </div>
 
-        <div class="field">
-          <label for="ov-wd-select">Withdrawal Strategy</label>
-          <select id="ov-wd-select">
-            ${WITHDRAWAL_METHODS.map(
-              (w) => `<option value="${w.id}" ${plan.strategy.withdrawalMethod === w.id ? 'selected' : ''}>${esc(w.name)}</option>`
+        <div class="field" style="margin-bottom:10px">
+          <label for="ov-spend-policy-select">Dynamic Spending Policy</label>
+          <select id="ov-spend-policy-select">
+            ${SPENDING_POLICIES.map(
+              (s) => `<option value="${s.id}" ${wdCfg.spendingPolicy === s.id ? 'selected' : ''}>${esc(s.name)}</option>`
             ).join('')}
           </select>
-          <div class="field-hint">${esc(WITHDRAWAL_METHOD_HINTS[plan.strategy.withdrawalMethod] || '')}</div>
+          <div class="field-hint">${esc(SPENDING_POLICY_HINTS[wdCfg.spendingPolicy] || '')}</div>
         </div>
+
+        <div class="field" style="margin-bottom:8px">
+          <label for="ov-wd-select">Account Drawdown Order</label>
+          <select id="ov-wd-select">
+            ${DRAWDOWN_ORDERS.map(
+              (w) => `<option value="${w.id}" ${wdCfg.drawdownOrder === w.id ? 'selected' : ''}>${esc(w.name)}</option>`
+            ).join('')}
+          </select>
+          <div class="field-hint">${esc(DRAWDOWN_ORDER_HINTS[wdCfg.drawdownOrder] || '')}</div>
+        </div>
+
+        <label class="check-row" style="font-size:12px;margin-top:4px">
+          <input type="checkbox" id="ov-3bucket-toggle" ${wdCfg.threeBucketShield ? 'checked' : ''} />
+          <span><strong>3-Bucket Cash Shield</strong> (2-yr cash buffer during equity crashes)</span>
+        </label>
       </div>
     </div>
 
@@ -418,24 +435,70 @@ export function renderOverviewView(root, store) {
     });
   });
 
-  root.querySelector('#ov-wd-select')?.addEventListener('change', (e) => {
-    const newMethod = e.target.value;
-    const oldMethod = store.activePlan.strategy.withdrawalMethod;
-    if (newMethod === oldMethod) return;
-    const methodName = WITHDRAWAL_METHODS.find((w) => w.id === newMethod)?.name || newMethod;
+  root.querySelector('#ov-spend-policy-select')?.addEventListener('change', (e) => {
+    const newPolicy = e.target.value;
+    const oldPolicy = resolveWithdrawalConfig(store.activePlan).spendingPolicy;
+    if (newPolicy === oldPolicy) return;
+    const policyName = SPENDING_POLICIES.find((s) => s.id === newPolicy)?.name || newPolicy;
     const beforeSnap = captureAdvisorSnapshot(store);
     store.mutateActivePlan((p) => {
-      p.strategy.withdrawalMethod = newMethod;
+      p.strategy.spendingPolicy = newPolicy;
+      if (newPolicy === 'guyton_klinger') p.strategy.withdrawalMethod = 'guardrails';
     });
     const afterSnap = captureAdvisorSnapshot(store);
     showChoiceAdvisor(store, {
-      knob: 'withdrawalMethod',
-      params: { newMethod, methodName },
+      knob: 'spendingPolicy',
+      params: { newPolicy, policyName },
       beforeSnap,
       afterSnap,
       undoFn: () => {
         store.mutateActivePlan((p) => {
-          p.strategy.withdrawalMethod = oldMethod;
+          p.strategy.spendingPolicy = oldPolicy;
+        });
+      },
+    });
+  });
+
+  root.querySelector('#ov-wd-select')?.addEventListener('change', (e) => {
+    const newOrder = e.target.value;
+    const oldOrder = resolveWithdrawalConfig(store.activePlan).drawdownOrder;
+    if (newOrder === oldOrder) return;
+    const orderName = DRAWDOWN_ORDERS.find((w) => w.id === newOrder)?.name || newOrder;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => {
+      p.strategy.drawdownOrder = newOrder;
+      p.strategy.withdrawalMethod = newOrder;
+    });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'drawdownOrder',
+      params: { newOrder, orderName },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => {
+        store.mutateActivePlan((p) => {
+          p.strategy.drawdownOrder = oldOrder;
+          p.strategy.withdrawalMethod = oldOrder;
+        });
+      },
+    });
+  });
+
+  root.querySelector('#ov-3bucket-toggle')?.addEventListener('change', (e) => {
+    const enabled = e.target.checked;
+    const beforeSnap = captureAdvisorSnapshot(store);
+    store.mutateActivePlan((p) => {
+      p.strategy.threeBucketShield = enabled;
+    });
+    const afterSnap = captureAdvisorSnapshot(store);
+    showChoiceAdvisor(store, {
+      knob: 'threeBucketShield',
+      params: { enabled },
+      beforeSnap,
+      afterSnap,
+      undoFn: () => {
+        store.mutateActivePlan((p) => {
+          p.strategy.threeBucketShield = !enabled;
         });
       },
     });

@@ -232,9 +232,23 @@ export function createDemoPlan() {
       rothEndAge: 74,
       rothTaxSource: 'brokerage', // 'brokerage' | 'ira'
       irmaaBuffer: 4000,
+      acaCliffGuard: false, // cap pre-65 Roth conversions below 400% FPL
+      acaBuffer: 2000,
       qcdAnnual: 10000,
       qcdStartAge: 71,
-      withdrawalMethod: 'three_bucket', // 'standard' | 'bracket_fill' | 'three_bucket' | 'guardrails'
+      // Decoupled 3-layer withdrawal architecture:
+      drawdownOrder: 'standard', // 'standard' | 'bracket_fill' | 'pro_rata' | 'aca_aware'
+      threeBucketShield: true, // independent 2-year Cash downturn buffer (allocation/liquidity policy)
+      spendingPolicy: 'fixed', // 'fixed' | 'guyton_klinger' | 'risk_based_guardrails'
+      riskGuardrails: {
+        targetSuccess: 80,
+        upperSuccess: 95,
+        lowerSuccess: 60,
+        maxAnnualChangePct: 10,
+        floorAtEssential: true,
+      },
+      // Legacy compatibility mirror (kept synced on write/migration)
+      withdrawalMethod: 'three_bucket',
       medicareBridge: 'aca_bronze_hsa', // 'aca_silver' | 'aca_bronze_hsa' | 'cobra' | 'spouse_plan'
       ltcStrategy: 'self_insure', // 'self_insure' | 'hybrid' | 'traditional' | 'medicaid_trust'
       simulateLtcShock: false,
@@ -534,7 +548,75 @@ export function migratePlanSchema(raw) {
     }
   }
 
-  plan.strategy = { ...fallback.strategy, ...(plan.strategy || {}) };
+  const rawStrat = raw.strategy || {};
+  plan.strategy = { ...fallback.strategy, ...rawStrat };
+  plan.strategy.riskGuardrails = {
+    ...fallback.strategy.riskGuardrails,
+    ...(rawStrat.riskGuardrails || {}),
+  };
+
+  // Seamless migration from legacy single withdrawalMethod into 3 orthogonal layers
+  if (!rawStrat.drawdownOrder && !rawStrat.spendingPolicy && rawStrat.withdrawalMethod) {
+    const legacy = rawStrat.withdrawalMethod;
+    if (legacy === 'bracket_fill') {
+      plan.strategy.drawdownOrder = 'bracket_fill';
+      plan.strategy.threeBucketShield = false;
+      plan.strategy.spendingPolicy = 'fixed';
+    } else if (legacy === 'guardrails') {
+      plan.strategy.drawdownOrder = 'standard';
+      plan.strategy.threeBucketShield = false;
+      plan.strategy.spendingPolicy = 'guyton_klinger';
+    } else if (legacy === 'three_bucket') {
+      plan.strategy.drawdownOrder = 'standard';
+      plan.strategy.threeBucketShield = true;
+      plan.strategy.spendingPolicy = 'fixed';
+    } else {
+      plan.strategy.drawdownOrder = 'standard';
+      plan.strategy.threeBucketShield = false;
+      plan.strategy.spendingPolicy = 'fixed';
+    }
+  }
+
   plan.customReminders = Array.isArray(plan.customReminders) ? plan.customReminders : [];
   return plan;
+}
+
+// Unified resolver for the 3 orthogonal withdrawal dimensions across engines & views
+export function resolveWithdrawalConfig(plan, options = {}) {
+  const s = plan?.strategy || {};
+  let drawdownOrder = options.drawdownOrderOverride ?? s.drawdownOrder ?? 'standard';
+  let threeBucketShield =
+    options.threeBucketOverride !== undefined
+      ? Boolean(options.threeBucketOverride)
+      : s.threeBucketShield !== undefined
+        ? Boolean(s.threeBucketShield)
+        : s.withdrawalMethod === 'three_bucket';
+  let spendingPolicy = options.spendingPolicyOverride ?? s.spendingPolicy ?? 'fixed';
+
+  // Backwards-compatible support for legacy withdrawalOverride option
+  if (options.withdrawalOverride) {
+    const ov = options.withdrawalOverride;
+    if (ov === 'standard' || ov === 'bracket_fill' || ov === 'pro_rata' || ov === 'aca_aware') {
+      drawdownOrder = ov;
+    } else if (ov === 'three_bucket') {
+      threeBucketShield = true;
+    } else if (ov === 'guardrails' || ov === 'guyton_klinger') {
+      spendingPolicy = 'guyton_klinger';
+    } else if (ov === 'risk_based_guardrails') {
+      spendingPolicy = 'risk_based_guardrails';
+    }
+  }
+
+  return {
+    drawdownOrder,
+    threeBucketShield,
+    spendingPolicy,
+    riskGuardrails: s.riskGuardrails || {
+      targetSuccess: 80,
+      upperSuccess: 95,
+      lowerSuccess: 60,
+      maxAnnualChangePct: 10,
+      floorAtEssential: true,
+    },
+  };
 }

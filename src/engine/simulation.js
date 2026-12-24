@@ -4,12 +4,13 @@ import {
   PRIMARY_HOME_CG_EXCLUSION,
   QCD_ANNUAL_LIMIT_2026,
   getAgeFromDob,
+  getFpl2026,
   getRmdDivisor,
   getRmdStartAge,
 } from '../data/taxTables2026.js';
 import { getStateInfo } from '../data/stateData.js';
 import { MARKET_ASSUMPTIONS, HISTORICAL_CRASHES } from '../data/historicalReturns.js';
-import { getEffectiveAccounts, getOperatingExpenseTotal } from '../data/defaults.js';
+import { getEffectiveAccounts, getOperatingExpenseTotal, resolveWithdrawalConfig } from '../data/defaults.js';
 import { getAnnualSsBenefit, getSsAdjustmentFactor } from './socialSecurity.js';
 import {
   computeAnnualTaxes,
@@ -17,6 +18,12 @@ import {
   calcIrmaa,
   calcAcaAnnualCost,
 } from './taxEngine.js';
+import {
+  buildRiskGuardrailContext,
+  evaluateRemainingRisk,
+  solveSpendingMultForTargetRisk,
+  normalizeRiskGuardrails,
+} from './riskGuardrails.js';
 
 // Spending Smile multiplier (Go-Go -> Slow-Go -> No-Go discretionary curve)
 export function getSpendingSmileMultiplier(ageOrYears, curve, expensesConfig = null) {
@@ -113,9 +120,23 @@ export function runProjection(plan, options = {}) {
 
   const rothPolicy = options.rothPolicyOverride ?? plan.strategy.rothPolicy ?? 'none';
   const rothTaxSource = options.rothTaxSourceOverride ?? plan.strategy.rothTaxSource ?? 'brokerage';
-  const withdrawalMethod = options.withdrawalOverride ?? plan.strategy.withdrawalMethod ?? 'three_bucket';
+  const wdCfg = resolveWithdrawalConfig(plan, options);
+  const { drawdownOrder, threeBucketShield, spendingPolicy } = wdCfg;
+  const rbgCfg = normalizeRiskGuardrails(wdCfg.riskGuardrails);
   const simulateLtcShock = options.ltcShockOverride ?? !!plan.strategy.simulateLtcShock;
   const widowAtPrimaryAge = options.widowAgeOverride ?? null;
+
+  // Build remaining-horizon Risk-Based Guardrails context from fixed-spending baseline when enabled
+  let rbgCtx = options._rbgCtx || null;
+  if (spendingPolicy === 'risk_based_guardrails' && !rbgCtx && !options._skipGuardrailPrepass) {
+    const fixedPrepass = runProjection(plan, {
+      ...options,
+      spendingPolicyOverride: 'fixed',
+      annualReturns: undefined,
+      _skipGuardrailPrepass: true,
+    });
+    rbgCtx = buildRiskGuardrailContext(plan, fixedPrepass.rows, 140);
+  }
 
   const effAcc = getEffectiveAccounts(plan);
   let preTax = effAcc.preTax;
@@ -163,9 +184,10 @@ export function runProjection(plan, options = {}) {
   let depletedAge = null;
   let depletedSpouseAge = null;
 
-  // Guyton-Klinger guardrail baseline withdrawal rate
+  // Dynamic spending guardrail trackers (Guyton-Klinger & Risk-Based Guardrails)
   let gkInitialRate = null;
   let gkSpendingMult = 1.0;
+  let rbgSpendMult = 1.0;
 
   // Pre-compute Social Security annual real base benefits
   const pSsOwnReal = getAnnualSsBenefit(p.ssFraMonthly, p.ssClaimAge);
@@ -411,9 +433,11 @@ export function runProjection(plan, options = {}) {
       }
     }
 
-    // Apply Guyton-Klinger discretionary guardrail adjustment if enabled
+    // Apply Dynamic Spending Guardrail adjustments (Guyton-Klinger OR Risk-Based Guardrails)
     const startPortfolio = preTax + roth + brokerage + cash + hsa;
-    if (withdrawalMethod === 'guardrails' && isRetired && startPortfolio > 0) {
+    let guardrailAction = 'hold';
+    let guardrailSuccessPct = null;
+    if (spendingPolicy === 'guyton_klinger' && isRetired && startPortfolio > 0) {
       const rawNeed = Math.max(
         0,
         essentialBase + discretionaryBase + baselineHealthBase + primMortgageOutflow - ssGross - Math.max(0, netRentalCashFlow) - totalPassiveIncome
@@ -424,11 +448,58 @@ export function runProjection(plan, options = {}) {
       } else if (curRate > gkInitialRate * 1.2) {
         // Capital Preservation Rule: trim discretionary 10%
         gkSpendingMult = Math.max(0.75, gkSpendingMult * 0.9);
+        guardrailAction = 'trim';
       } else if (curRate < gkInitialRate * 0.8) {
         // Prosperity Rule: allow +10% discretionary boost
         gkSpendingMult = Math.min(1.2, gkSpendingMult * 1.1);
+        guardrailAction = 'raise';
       }
       discretionaryBase *= gkSpendingMult;
+    } else if (spendingPolicy === 'risk_based_guardrails' && isRetired && startPortfolio > 0 && rbgCtx) {
+      const curProb = evaluateRemainingRisk(
+        rbgCtx,
+        i,
+        startPortfolio / inflFactor,
+        rbgSpendMult,
+        rbgCfg.floorAtEssential
+      );
+      guardrailSuccessPct = Math.round(curProb);
+      const stepCap = (rbgCfg.maxAnnualChangePct || 10) / 100;
+      if (curProb < rbgCfg.lowerSuccess) {
+        const targetMult = solveSpendingMultForTargetRisk(
+          rbgCtx,
+          i,
+          startPortfolio / inflFactor,
+          rbgCfg.targetSuccess,
+          rbgCfg.floorAtEssential
+        );
+        const minStep = rbgSpendMult * (1 - stepCap);
+        rbgSpendMult = Math.max(0.55, Math.max(minStep, Math.min(rbgSpendMult, targetMult)));
+        guardrailAction = 'trim';
+      } else if (curProb > rbgCfg.upperSuccess) {
+        const targetMult = solveSpendingMultForTargetRisk(
+          rbgCtx,
+          i,
+          startPortfolio / inflFactor,
+          rbgCfg.targetSuccess,
+          rbgCfg.floorAtEssential
+        );
+        const maxStep = rbgSpendMult * (1 + stepCap * 0.6);
+        rbgSpendMult = Math.min(1.35, Math.min(maxStep, Math.max(rbgSpendMult, targetMult)));
+        guardrailAction = 'raise';
+      }
+      const plannedLiving = essentialBase + discretionaryBase;
+      let adjustedLiving = plannedLiving * rbgSpendMult;
+      if (rbgCfg.floorAtEssential && adjustedLiving < essentialBase) {
+        adjustedLiving = essentialBase;
+      }
+      const newDisc = Math.max(0, adjustedLiving - essentialBase);
+      if (adjustedLiving < essentialBase) {
+        essentialBase = adjustedLiving;
+        discretionaryBase = 0;
+      } else {
+        discretionaryBase = newDisc;
+      }
     }
 
     // 6. Healthcare: Pre-65 Medicare Bridge vs 65+ Medicare + 2-Year IRMAA Lookback
@@ -446,19 +517,30 @@ export function runProjection(plan, options = {}) {
     const pNeedsBridge = pAlive && !pWorking && !pOnMedicare;
     const sNeedsBridge = sAlive && !sWorking && !sOnMedicare;
     const bridgeAdults = (pNeedsBridge ? 1 : 0) + (sNeedsBridge ? 1 : 0);
+    const acaHouseholdSize = (pAlive ? 1 : 0) + (sAlive ? 1 : 0) + activeDependentsCount;
+    const acaBridgeType = plan.strategy.medicareBridge || 'aca_bronze_hsa';
+    const isAcaMarketplaceYear =
+      bridgeAdults > 0 &&
+      (acaBridgeType === 'aca_bronze_hsa' ||
+        acaBridgeType === 'aca_silver' ||
+        (acaBridgeType === 'cobra' && yearsInRet >= 2));
 
-    // Estimate pre-conversion MAGI for ACA bridge
-    const estPreBridgeMagi = Math.max(0, salaries - preTaxContrib - hsaContrib + taxableRentalIncome + passiveOrdinary + passiveLtcg + ssGross * 0.85);
-    const acaRes = calcAcaAnnualCost({
+    // Initial pre-conversion ACA estimate (recomputed on TRUE final MAGI inside convergence loop below!)
+    const estPreBridgeMagi = Math.max(
+      0,
+      salaries - preTaxContrib - hsaContrib + taxableRentalIncome + passiveOrdinary + passiveLtcg + ssGross * 0.85
+    );
+    let acaRes = calcAcaAnnualCost({
       magi: estPreBridgeMagi,
-      householdSize: (pAlive ? 1 : 0) + (sAlive ? 1 : 0) + activeDependentsCount,
+      householdSize: acaHouseholdSize,
       adultsCovered: bridgeAdults,
-      bridgeType: plan.strategy.medicareBridge || 'aca_bronze_hsa',
+      bridgeType: acaBridgeType,
       inflFactor,
       gapYearIndex: yearsInRet,
+      stateCode: activeState,
     });
 
-    const healthcareTotal = baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium;
+    let healthcareTotal = baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium;
     const irmaaCost = irmaaRes.surcharge;
 
     // 7. SECURE 2.0 RMDs & Age 70.5+ QCDs
@@ -482,15 +564,19 @@ export function runProjection(plan, options = {}) {
     preTax = Math.max(0, preTax - mandatoryPreTaxOut);
     const actualTaxableRmd = Math.max(0, mandatoryPreTaxOut - qcdAmount);
 
-    // 8. Roth Conversion (within configured start/end ages)
+    // 8. Roth Conversion (within configured start/end ages, with optional ACA 400% FPL Cliff Guard)
     let rothConversion = 0;
-    let rothAudit = { recommendedConversion: 0, bracketRoom: 0, irmaaRoom: null, limiter: 'Outside Window' };
+    let rothAudit = { recommendedConversion: 0, bracketRoom: 0, irmaaRoom: null, acaRoom: null, limiter: 'Outside Window' };
     const inRothWindow =
       pAge >= (Number(plan.strategy.rothStartAge) || pRetAge) &&
       pAge <= (Number(plan.strategy.rothEndAge) || 74);
 
     if (inRothWindow && preTax > 0 && rothPolicy !== 'none') {
       const baseOrd = Math.max(0, salaries - preTaxContrib - hsaContrib) + taxableRentalIncome + passiveOrdinary + actualTaxableRmd;
+      const acaCliffCap =
+        plan.strategy.acaCliffGuard && isAcaMarketplaceYear
+          ? Math.max(0, getFpl2026(acaHouseholdSize, activeState) * 4 * inflFactor - (Number(plan.strategy.acaBuffer) || 2000) * inflFactor)
+          : Infinity;
       rothAudit = computeRothHeadroom({
         policy: rothPolicy,
         filingStatus,
@@ -502,6 +588,7 @@ export function runProjection(plan, options = {}) {
         ltcgIncome: passiveLtcg + realEstateSaleLtcg,
         ssGross,
         irmaaBuffer: Number(plan.strategy.irmaaBuffer) || 4000,
+        acaCliffCap,
         preTaxAvailable: preTax,
       });
       rothConversion = Math.min(preTax, rothAudit.recommendedConversion);
@@ -511,7 +598,7 @@ export function runProjection(plan, options = {}) {
     }
 
     // 9. Cash-flow balance & Tax-Smart Withdrawals
-    const totalLivingOutflow =
+    let totalLivingOutflow =
       essentialBase +
       discretionaryBase +
       dependentCost +
@@ -586,13 +673,13 @@ export function runProjection(plan, options = {}) {
       actualTaxableRmd +
       wdHsa;
 
-    // Compute taxes iteratively (2 passes) so withdrawal gross-up covers federal + state taxes accurately
     let taxRes = computeAnnualTaxes({
       filingStatus,
       stateCode: activeState,
       primaryAge: pAge,
       spouseAge: sAge,
       spouseAlive: sAlive,
+      dependentsCount: activeDependentsCount,
       inflFactor,
       wagesAndOrdinary: Math.max(0, salaries - preTaxContrib - hsaContrib) + taxableRentalIncome + passiveOrdinary,
       iraAndRothConv: actualTaxableRmd + rothConversion,
@@ -601,13 +688,32 @@ export function runProjection(plan, options = {}) {
       taxExemptIncome: passiveTaxFree,
     });
 
+    // Update ACA premium right away for any Roth conversions before solving withdrawals
+    acaRes = calcAcaAnnualCost({
+      magi: taxRes.magi,
+      householdSize: acaHouseholdSize,
+      adultsCovered: bridgeAdults,
+      bridgeType: acaBridgeType,
+      inflFactor,
+      gapYearIndex: yearsInRet,
+      stateCode: activeState,
+    });
+    healthcareTotal = baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium;
+    totalLivingOutflow =
+      essentialBase +
+      discretionaryBase +
+      dependentCost +
+      oneTimeCost +
+      primMortgageOutflow +
+      healthcareTotal +
+      irmaaCost;
+
     // If rothTaxSource === 'ira', withhold conversion tax out of the converted amount (reduces Roth compounding)
     if (rothConversion > 0 && rothTaxSource === 'ira') {
-      const estConvTax = rothConversion * Math.max(0.12, taxRes.marginalRate + (stInfo.iraExempt ? 0 : stInfo.rate));
+      const stateMarg = stInfo.iraExempt ? 0 : (taxRes.stateMarginalRate || stInfo.rate);
+      const estConvTax = rothConversion * Math.max(0.12, taxRes.marginalRate + stateMarg);
       const withheld = Math.min(roth, estConvTax);
       roth -= withheld;
-      // That withheld cash pays part of the tax bill
-      // Modeled as equivalent to brokerage not needing to pay it
       cash += withheld;
     }
 
@@ -649,32 +755,56 @@ export function runProjection(plan, options = {}) {
     for (let pass = 0; pass < 10; pass++) {
       if (netNeed > 1) {
         let rem = netNeed;
-        if (withdrawalMethod === 'three_bucket' && isDownMarket) {
-          // 3-Bucket Downturn Shield: spend Cash first during bear markets to avoid selling equities low
+
+        // Independent Layer 2: 3-Bucket Downturn Shield taps Cash first during bear markets (>5% equity drop)
+        if (threeBucketShield && isDownMarket) {
           rem -= pullFromCash(rem);
-          rem -= pullFromBrokerage(rem);
-          rem -= pullFromPreTax(rem);
-          rem -= pullFromRoth(rem);
-        } else if (withdrawalMethod === 'bracket_fill') {
-          // Bracket-Fill: pull Pre-Tax up to 12% bracket ceiling before tapping Brokerage/Roth
-          const room12 = Math.max(
-            0,
-            100800 * (filingStatus === 'mfj' ? 1 : 0.5) * inflFactor +
-              taxRes.stdDed -
-              (Math.max(0, salaries - preTaxContrib - hsaContrib) + taxableRentalIncome + passiveOrdinary + actualTaxableRmd + rothConversion + wdPreTax)
-          );
-          rem -= pullFromPreTax(Math.min(rem, room12));
-          rem -= pullFromBrokerage(rem);
-          rem -= pullFromCash(rem);
-          rem -= pullFromPreTax(rem);
-          rem -= pullFromRoth(rem);
-        } else {
-          // Standard Sequential & Guardrails: Taxable Brokerage -> Cash -> Pre-Tax -> Roth (preserve tax-free growth)
-          rem -= pullFromBrokerage(rem);
-          rem -= pullFromCash(rem);
-          rem -= pullFromPreTax(rem);
-          rem -= pullFromRoth(rem);
         }
+
+        // Independent Layer 1: Account Drawdown Order (WHERE to pull from)
+        if (rem > 1) {
+          if (drawdownOrder === 'aca_aware' && isAcaMarketplaceYear) {
+            // Pre-65 ACA MAGI minimization: Cash (0 MAGI) -> Brokerage (only gain hits MAGI) -> Roth (0 MAGI) -> Pre-Tax last
+            rem -= pullFromCash(rem);
+            rem -= pullFromBrokerage(rem);
+            rem -= pullFromRoth(rem);
+            rem -= pullFromPreTax(rem);
+          } else if (drawdownOrder === 'bracket_fill' || (drawdownOrder === 'aca_aware' && !isAcaMarketplaceYear)) {
+            // Bracket-Fill: pull Pre-Tax up to 12% federal bracket ceiling before tapping Brokerage/Roth
+            const room12 = Math.max(
+              0,
+              100800 * (filingStatus === 'mfj' ? 1 : 0.5) * inflFactor +
+                taxRes.stdDed -
+                (Math.max(0, salaries - preTaxContrib - hsaContrib) + taxableRentalIncome + passiveOrdinary + actualTaxableRmd + rothConversion + wdPreTax)
+            );
+            rem -= pullFromPreTax(Math.min(rem, room12));
+            rem -= pullFromBrokerage(rem);
+            rem -= pullFromCash(rem);
+            rem -= pullFromPreTax(rem);
+            rem -= pullFromRoth(rem);
+          } else if (drawdownOrder === 'pro_rata') {
+            // Pro-Rata Blended: split proportionally across Taxable Brokerage & Pre-Tax to smooth RMD spikes
+            const comb = brokerage + preTax;
+            if (comb > 1) {
+              const brokShare = brokerage / comb;
+              const wantBrok = rem * brokShare;
+              const wantPre = rem - wantBrok;
+              rem -= pullFromBrokerage(wantBrok);
+              rem -= pullFromPreTax(wantPre);
+            }
+            rem -= pullFromBrokerage(rem);
+            rem -= pullFromCash(rem);
+            rem -= pullFromPreTax(rem);
+            rem -= pullFromRoth(rem);
+          } else {
+            // Standard Sequential: Taxable Brokerage -> Cash -> Pre-Tax -> Roth
+            rem -= pullFromBrokerage(rem);
+            rem -= pullFromCash(rem);
+            rem -= pullFromPreTax(rem);
+            rem -= pullFromRoth(rem);
+          }
+        }
+
         // Final fallback: HSA for remaining medical expenses
         if (rem > 1 && hsa > 0) {
           const pull = Math.min(hsa, rem);
@@ -685,12 +815,14 @@ export function runProjection(plan, options = {}) {
       }
 
       const prevTax = taxRes.totalTax;
+      const prevAcaPrem = acaRes.premium;
       taxRes = computeAnnualTaxes({
         filingStatus,
         stateCode: activeState,
         primaryAge: pAge,
         spouseAge: sAge,
         spouseAlive: sAlive,
+        dependentsCount: activeDependentsCount,
         inflFactor,
         wagesAndOrdinary: Math.max(0, salaries - preTaxContrib - hsaContrib) + taxableRentalIncome + passiveOrdinary,
         iraAndRothConv: actualTaxableRmd + rothConversion + wdPreTax,
@@ -699,10 +831,35 @@ export function runProjection(plan, options = {}) {
         taxExemptIncome: passiveTaxFree,
       });
 
+      // Re-evaluate ACA 400% FPL Cliff & Subsidy on TRUE FINAL MAGI (including Roth conversions, IRA pulls & Brokerage LTCG!)
+      acaRes = calcAcaAnnualCost({
+        magi: taxRes.magi,
+        householdSize: acaHouseholdSize,
+        adultsCovered: bridgeAdults,
+        bridgeType: acaBridgeType,
+        inflFactor,
+        gapYearIndex: yearsInRet,
+        stateCode: activeState,
+      });
+      healthcareTotal = baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium;
+      totalLivingOutflow =
+        essentialBase +
+        discretionaryBase +
+        dependentCost +
+        oneTimeCost +
+        primMortgageOutflow +
+        healthcareTotal +
+        irmaaCost;
+
       const totalCashProvided = baseCashIn + wdBrokerage + wdCash + wdPreTax + wdRoth + wdHsa;
       netNeed = totalLivingOutflow + taxRes.totalTax - totalCashProvided;
       const spendableLeft = preTax + roth + brokerage + cash + hsa;
-      if ((Math.abs(taxRes.totalTax - prevTax) < 25 && netNeed <= 25) || spendableLeft <= 1) break;
+      if (
+        (Math.abs(taxRes.totalTax - prevTax) < 25 && Math.abs(acaRes.premium - prevAcaPrem) < 25 && netNeed <= 25) ||
+        spendableLeft <= 1
+      ) {
+        break;
+      }
     }
 
     // Reinvest surplus into brokerage (or top up Cash bucket in good years for 3-Bucket Shield)
@@ -710,7 +867,7 @@ export function runProjection(plan, options = {}) {
     let shortfall = 0;
     if (netNeed < -1) {
       surplusReinvested = -netNeed;
-      if (withdrawalMethod === 'three_bucket' && !isDownMarket && cash < totalLivingOutflow * 2.0) {
+      if (threeBucketShield && !isDownMarket && cash < totalLivingOutflow * 2.0) {
         const toCash = Math.min(surplusReinvested, totalLivingOutflow * 2.0 - cash);
         cash += toCash;
         const remSurplus = surplusReinvested - toCash;
@@ -731,7 +888,6 @@ export function runProjection(plan, options = {}) {
     }
 
     // 10. Compound investment buckets for the year
-    // Asset-location aware growth: Roth & HSA slightly more equity-tilted, Cash earns cashRet
     const rothHsaRet = Math.min(eqRet, blendedRet + 0.004);
     const brokTaxDrag = Math.max(0, mix.bond * 0.008 + mix.equity * 0.003);
     preTax = Math.max(0, preTax * (1 + blendedRet));
@@ -742,7 +898,7 @@ export function runProjection(plan, options = {}) {
     earmarked = Math.max(0, earmarked * (1 + blendedRet));
 
     // Rebalance Cash reserve during strong equity years for 3-Bucket Shield
-    if (withdrawalMethod === 'three_bucket' && isRetired && !isDownMarket && eqRet > 0.06) {
+    if (threeBucketShield && isRetired && !isDownMarket && eqRet > 0.06) {
       const targetCash = Math.min(brokerage * 0.35, totalLivingOutflow * 1.8);
       if (cash < targetCash && brokerage > 0) {
         const refill = Math.min(brokerage * 0.12, targetCash - cash);
@@ -774,6 +930,7 @@ export function runProjection(plan, options = {}) {
       filingStatus,
       state: activeState,
       isRetired,
+      startSpendable: startPortfolio,
       // Income sources (nominal)
       salaries,
       primarySalary: pSalary,
@@ -799,6 +956,9 @@ export function runProjection(plan, options = {}) {
       irmaaTier: irmaaRes.tier,
       federalTax: taxRes.federalTax,
       stateTax: taxRes.stateTax,
+      stateMarginalRate: taxRes.stateMarginalRate,
+      stateEffectiveRate: taxRes.stateEffectiveRate,
+      combinedMarginalRate: taxRes.combinedMarginalRate,
       totalTax: taxRes.totalTax,
       cumTaxPlusIrmaaReal: cumTaxesReal + cumIrmaaReal,
       cumTaxPlusIrmaaNom: cumTaxesNom + cumIrmaaNom,
@@ -807,9 +967,15 @@ export function runProjection(plan, options = {}) {
       marginalRate: taxRes.marginalRate,
       effectiveRate: taxRes.effectiveRate,
       magi: taxRes.magi,
+      acaHouseholdSize: acaRes.householdSize,
+      acaFpl400: acaRes.fpl400,
       acaFplPct: acaRes.fplPct,
       acaOverCliff: acaRes.overCliff,
       acaSubsidy: acaRes.subsidy,
+      acaPremium: acaRes.premium,
+      guardrailAction,
+      guardrailSpendMult: spendingPolicy === 'risk_based_guardrails' ? rbgSpendMult : gkSpendingMult,
+      guardrailSuccessPct,
       surplusReinvested,
       shortfall,
       inLtcShock,

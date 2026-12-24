@@ -2288,6 +2288,170 @@ body.hover-help-on .hh-hovered {
   }
 }
 
+/* Risk-Based Guardrails Dashboard Panel */
+.rbg-panel {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--surface-alt, var(--bg-soft));
+  border: 1px solid var(--border-strong);
+}
+
+.rbg-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rbg-gauge-wrap {
+  margin: 26px 4px 26px;
+}
+
+.rbg-gauge-bar {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: visible;
+}
+
+.rbg-zone-low {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px 0 0 999px;
+  background: rgba(217, 119, 6, 0.35);
+}
+
+.rbg-zone-mid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(20, 97, 72, 0.34);
+}
+
+.rbg-zone-high {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 0 999px 999px 0;
+  background: rgba(37, 99, 235, 0.36);
+}
+
+.rbg-tick {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--text-muted);
+  transform: translateX(-1px);
+}
+
+.rbg-tick span {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.rbg-tick-target {
+  background: var(--accent);
+}
+
+.rbg-tick-target span {
+  color: var(--accent);
+}
+
+.rbg-pin {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+}
+
+.rbg-pin-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.rbg-pin-lbl {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.rbg-trigger-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.rbg-trigger-card {
+  padding: 13px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--border-strong);
+}
+
+.rbg-card-trim { border-top-color: var(--amber); }
+.rbg-card-target { border-top-color: var(--blue); }
+.rbg-card-raise { border-top-color: var(--accent); }
+
+.rbg-trig-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.rbg-trig-val {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.rbg-trig-delta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.rbg-trig-action {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary, var(--text));
+}
+
+@media (max-width: 960px) {
+  .rbg-trigger-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Print Styles for 1-Page Executive Snapshot */
 @media print {
   body { background: #fff !important; color: #111 !important; }

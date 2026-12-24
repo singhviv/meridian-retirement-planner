@@ -89,14 +89,24 @@ export const IRMAA_TIERS_2026 = {
   ],
 };
 
-// 2026 Federal Poverty Level (contiguous US)
+// Official 2026 HHS Federal Poverty Guidelines (contiguous US + AK & HI)
+// Family of 4 (contiguous US) = $15,960 + 3 * $5,680 = $33,000 -> 400% FPL = $132,000
 export const FPL_2026 = {
-  base: 15650,
-  perAdditionalPerson: 5500,
+  base: 15960,
+  perAdditionalPerson: 5680,
+  AK: { base: 19950, perAdditionalPerson: 7100 },
+  HI: { base: 18360, perAdditionalPerson: 6530 },
 };
 
-export function getFpl2026(householdSize) {
-  return FPL_2026.base + Math.max(0, householdSize - 1) * FPL_2026.perAdditionalPerson;
+export function getFpl2026(householdSize, stateCode = '') {
+  const size = Math.max(1, Math.round(Number(householdSize) || 1));
+  if (stateCode === 'AK') {
+    return FPL_2026.AK.base + (size - 1) * FPL_2026.AK.perAdditionalPerson;
+  }
+  if (stateCode === 'HI') {
+    return FPL_2026.HI.base + (size - 1) * FPL_2026.HI.perAdditionalPerson;
+  }
+  return FPL_2026.base + (size - 1) * FPL_2026.perAdditionalPerson;
 }
 
 // IRS Uniform Lifetime Table (SECURE 2.0 updated divisors)

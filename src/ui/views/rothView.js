@@ -21,7 +21,7 @@ export function renderRothView(root, store) {
         <p class="view-subtitle">Compare 6 multi-year Roth strategies to minimize lifetime taxes, avoid 2-year Medicare IRMAA cliffs, and maximize SECURE 2.0 heir wealth.</p>
       </div>
       <div class="btn-row">
-        ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+        <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
         <button type="button" class="btn btn-primary" id="btn-apply-rec-roth">Apply Recommended (${esc(cmp.recommended.short)})</button>
       </div>
     </div>
@@ -106,6 +106,10 @@ export function renderRothView(root, store) {
             <span class="field-hint">Cushion below Tier 1/2 cliff for dividends &amp; year-end distributions.</span>
           </div>
         </div>
+        <label class="check-row" style="margin-top:10px">
+          <input type="checkbox" id="roth-aca-guard" ${plan.strategy.acaCliffGuard ? 'checked' : ''} />
+          <span><strong>ACA 400% FPL Cliff Guard (Pre-65):</strong> Cap Roth conversions below 400% FPL during pre-Medicare bridge years to preserve ACA subsidies.</span>
+        </label>
       </div>
 
       <div class="card">
@@ -288,6 +292,9 @@ export function renderRothView(root, store) {
   });
   root.querySelector('#roth-irmaa-buf')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.strategy.irmaaBuffer = parseFloat(e.target.value) || 0; });
+  });
+  root.querySelector('#roth-aca-guard')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.acaCliffGuard = e.target.checked; });
   });
   root.querySelector('#roth-start')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.strategy.rothStartAge = parseInt(e.target.value, 10) || 60; });

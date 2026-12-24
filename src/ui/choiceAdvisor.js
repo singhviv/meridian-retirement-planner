@@ -56,12 +56,20 @@ export const ROTH_POLICY_HINTS = {
   fill24_full: 'Aggressively fills the full 24% bracket to drain Pre-Tax IRAs and maximize tax-free Roth.',
 };
 
-export const WITHDRAWAL_METHOD_HINTS = {
-  standard: 'Spends Taxable Brokerage → Cash → Pre-Tax → Roth in classic order.',
+export const DRAWDOWN_ORDER_HINTS = {
+  standard: 'Draws Taxable Brokerage → Cash → Pre-Tax → Roth in classic tax-deferred order.',
   bracket_fill: 'Draws Pre-Tax IRA up to the low 12% bracket early before tapping Brokerage/Roth.',
-  three_bucket: 'Spends your Cash reserve during bear markets (>5% equity drop) to avoid selling stocks low.',
-  guardrails: 'Flexes discretionary spending ±10% in extreme markets (Guyton-Klinger) to boost survival.',
+  pro_rata: 'Splits pulls proportionally across Taxable Brokerage & Pre-Tax to smooth RMD spikes.',
+  aca_aware: 'Uses Cash → Brokerage → Roth pre-65 to keep MAGI under 400% FPL, then Bracket-Fill at 65+.',
 };
+
+export const SPENDING_POLICY_HINTS = {
+  fixed: 'Constant real Spending Smile budget regardless of market swings.',
+  guyton_klinger: 'Flexes discretionary spending ±10% on ±20% withdrawal-rate shifts.',
+  risk_based_guardrails: 'Income Lab–style triggers anchored to remaining-horizon success rate (accounts for future SS & payoffs).',
+};
+
+export const WITHDRAWAL_METHOD_HINTS = DRAWDOWN_ORDER_HINTS;
 
 export function buildKnobAdvice(knob, params, afterSnap) {
   const irmaaYrs = afterSnap?.irmaaYears ?? 0;
@@ -243,57 +251,127 @@ export function buildKnobAdvice(knob, params, afterSnap) {
     };
   }
 
-  if (knob === 'withdrawalMethod') {
-    const { newMethod, methodName } = params;
+  if (knob === 'spendingPolicy') {
+    const { newPolicy, policyName } = params;
     const map = {
-      standard: {
-        summary: 'Draws Brokerage → Cash → Pre-Tax → Roth in classic tax-deferred order.',
+      fixed: {
+        summary: 'Spends your planned inflation-adjusted Spending Smile steadily every year regardless of market swings.',
         pros: [
-          'Simple to follow and keeps Pre-Tax & Roth accounts compounding tax-advantaged as long as possible.',
-          'Often keeps early-retirement ordinary taxable income very low.',
+          'Simple, predictable annual lifestyle budget that never forces market-driven trims.',
+          'Easy to pair with a 5-Year Bond Tent or 3-Bucket Cash Shield for peace of mind.',
         ],
         cons: [
-          'Sells equities even during bear markets, leaving your portfolio more exposed to sequence-of-returns crashes.',
-          'Allows Pre-Tax IRAs to grow unchecked until age 73–75 RMDs unless paired with Roth conversions.',
+          'Requires holding larger reserves (or accepting lower initial spending) to survive 1966/2000-style bear markets.',
+          'Leaves substantial unspent surplus on the table if markets perform average or better.',
         ],
       },
-      bracket_fill: {
-        summary: 'Taps Pre-Tax IRA dollars up to the 12% bracket before drawing from Brokerage and Roth.',
+      guyton_klinger: {
+        summary: 'Uses classic withdrawal-rate corridors (±20% shift triggers ±10% discretionary adjustment).',
         pros: [
-          'Uses up low 12% tax bracket room every year instead of letting it go to waste.',
-          'Shrinks future RMD cliffs and smooths effective tax rates across retirement.',
+          'Adapts spending automatically during extended drawdowns to improve portfolio survival.',
+          'Simple rule of thumb for retirees who already receive full Social Security on day one.',
         ],
         cons: [
-          'Slightly raises ordinary taxable income in early retirement (watch ACA subsidy cliffs pre-65).',
-          'Does not automatically isolate a cash cushion for equity bear markets like 3-Bucket Shield.',
+          'Ignores future Social Security start dates, mortgage payoffs, and shortening horizon — can trigger false cuts for early retirees.',
+          'Consider Risk-Based Guardrails instead for early retirement bridge years.',
         ],
       },
-      three_bucket: {
-        summary: 'Maintains a Cash buffer and spends it first during equity drops (>5%) instead of selling stocks low.',
+      risk_based_guardrails: {
+        summary: 'Anchors spending to live remaining-horizon Probability of Success (Income Lab / Total-Risk framework).',
         pros: [
-          'Directly defends against sequence-of-returns crashes (1929, 2000, 2022) by letting equities recover.',
-          'Improves peace of mind and P10 stress floor without forcing sudden lifestyle cuts.',
+          'Accounts for future Social Security, pensions, rental mortgage payoffs, Spending Smile drop-offs, and shortening lifespan — ideal for early retirees.',
+          'Gives exact dollar portfolio triggers for Prosperity Raises (95% risk) and Preservation Trims (60% risk) while protecting your Essential Living floor.',
         ],
         cons: [
-          'Holding 1.5–2 years of spending in cash introduces mild return drag during long bull markets.',
-          'Requires refilling the cash bucket during strong up-market years.',
-        ],
-      },
-      guardrails: {
-        summary: 'Uses Guyton-Klinger rules to trim discretionary spending ~10% in deep downturns and give raises in bull markets.',
-        pros: [
-          'Dramatically raises Monte Carlo survival rates and allows higher starting spending safely.',
-          'Adapts automatically to real-world markets rather than blindly overspending through a crash.',
-        ],
-        cons: [
-          'Requires flexibility to trim travel/discretionary spending temporarily during severe bear markets.',
-          'Annual income feels slightly less fixed than a flat inflation-adjusted withdrawal plan.',
+          'Requires checking your portfolio annually against your Upper & Lower Guardrail balances.',
+          'Involves modest discretionary flexibility if a severe bear market pushes success probability below your Lower Guardrail.',
         ],
       },
     };
-    const info = map[newMethod] || map.three_bucket;
+    const info = map[newPolicy] || map.risk_based_guardrails;
+    return { title: `Spending Policy: ${policyName}`, ...info };
+  }
+
+  if (knob === 'threeBucketShield') {
+    const on = Boolean(params.enabled);
     return {
-      title: `Withdrawal Strategy: ${methodName}`,
+      title: on ? '3-Bucket Cash Shield Enabled' : '3-Bucket Cash Shield Turned Off',
+      summary: on
+        ? 'Spends your Cash reserve first during equity drops (>5%) and refills Cash during strong up years.'
+        : 'Draws directly per your Account Drawdown Order without reserving a separate 2-year bear-market cash bucket.',
+      pros: on
+        ? [
+            'Defends directly against early sequence-of-returns crashes by avoiding selling equities at market lows.',
+            'Works independently alongside ANY Drawdown Order (even Bracket-Fill or ACA-Aware) and ANY Spending Policy.',
+          ]
+        : [
+            'Keeps slightly more capital invested in equities during long bull markets (less cash drag).',
+            'Simpler rebalancing with fewer cash-refill transfers.',
+          ],
+      cons: on
+        ? [
+            'Holding 1.5–2 years of spending in Cash creates mild return drag during strong multi-year bull markets.',
+            'Requires topping up Cash after strong up-market years.',
+          ]
+        : [
+            'Higher sequence-of-returns vulnerability if a 2000 or 2008 crash strikes right after retirement.',
+            'Consider enabling the 5-Year Bond Tent or Risk-Based Guardrails to cushion bear markets.',
+          ],
+    };
+  }
+
+  if (knob === 'drawdownOrder' || knob === 'withdrawalMethod') {
+    const newOrder = params.newOrder || params.newMethod;
+    const orderName = params.orderName || params.methodName;
+    const map = {
+      standard: {
+        summary: 'Draws Taxable Brokerage → Cash → Pre-Tax → Roth in classic tax-deferred order.',
+        pros: [
+          'Simple to execute and maximizes tax-deferred IRA & tax-free Roth compounding early.',
+          'Often keeps early-retirement ordinary taxable income very low.',
+        ],
+        cons: [
+          'Allows Pre-Tax IRAs to snowball into larger RMDs at age 73–75 unless paired with Roth conversions.',
+          'Realizing large brokerage gains can stack LTCG + 3.8% NIIT in high-spending years.',
+        ],
+      },
+      bracket_fill: {
+        summary: 'Draws Pre-Tax IRA dollars up to the 12% federal bracket before tapping Brokerage and Roth.',
+        pros: [
+          'Uses up low 12% federal bracket room every year instead of letting it go unused.',
+          'Smooths lifetime marginal tax rates and shrinks future RMD cliffs.',
+        ],
+        cons: [
+          'Raises ordinary MAGI during pre-65 early retirement — watch the ACA 400% FPL subsidy cliff.',
+          'Slightly reduces tax-deferred IRA compounding vs. Standard Sequential.',
+        ],
+      },
+      pro_rata: {
+        summary: 'Draws proportionally from Taxable Brokerage and Pre-Tax IRAs based on account balance share.',
+        pros: [
+          'Smooths effective tax brackets evenly across retirement and prevents late-life RMD spikes.',
+          'Avoids fully depleting Taxable Brokerage too early before big unexpected expenses.',
+        ],
+        cons: [
+          'Generates ordinary taxable income every year (less ideal if optimizing for pre-65 ACA subsidies).',
+          'Slightly less tax-optimal than targeted Bracket-Fill + Roth Conversions.',
+        ],
+      },
+      aca_aware: {
+        summary: 'Prioritizes Cash → High-Basis Brokerage → Roth pre-65 to hold MAGI under 400% FPL, then switches to Bracket-Fill at 65+.',
+        pros: [
+          'Protects thousands of dollars in annual pre-65 ACA Marketplace Premium Tax Credits under the hard 400% FPL cliff.',
+          'Automatically pivots to tax-smart Bracket-Fill once Medicare begins at age 65.',
+        ],
+        cons: [
+          'Taps tax-free Cash/Roth earlier if brokerage basis is low, slightly reducing tax-free compounding.',
+          'Requires coordinating Roth conversions with the ACA 400% FPL Cliff Guard.',
+        ],
+      },
+    };
+    const info = map[newOrder] || map.standard;
+    return {
+      title: `Account Drawdown Order: ${orderName}`,
       ...info,
     };
   }

@@ -1,8 +1,8 @@
 import { esc, fmtCompact, fmtMoney, displayAmount } from './format.js';
 import { getDemoVideoForView, DEMO_VIDEOS } from '../data/demoVideos.js';
-import { getOperatingExpenseTotal } from '../data/defaults.js';
+import { getOperatingExpenseTotal, resolveWithdrawalConfig } from '../data/defaults.js';
 import { runHistoricalCrashStressTests } from '../engine/monteCarlo.js';
-import { analyzeWidowTaxTrap, ROTH_POLICIES, WITHDRAWAL_METHODS } from '../engine/optimizers.js';
+import { analyzeWidowTaxTrap, ROTH_POLICIES, DRAWDOWN_ORDERS, SPENDING_POLICIES } from '../engine/optimizers.js';
 
 function hhAmt(realVal, inflFactor, dm) {
   return displayAmount(realVal || 0, inflFactor || 1, dm || 'today');
@@ -49,7 +49,9 @@ const HELP_CATALOG = {
         ? `${p.name || 'Primary'} ${p.retireAge} / ${s?.name || 'Spouse'} ${s?.retireAge}`
         : `Age ${p.retireAge}`;
       const rothName = ROTH_POLICIES.find((r) => r.id === plan.strategy.rothPolicy)?.name || plan.strategy.rothPolicy;
-      const wdName = WITHDRAWAL_METHODS.find((w) => w.id === plan.strategy.withdrawalMethod)?.name || plan.strategy.withdrawalMethod;
+      const wdCfg = resolveWithdrawalConfig(plan);
+      const spendName = SPENDING_POLICIES.find((s) => s.id === wdCfg.spendingPolicy)?.name || wdCfg.spendingPolicy;
+      const orderName = DRAWDOWN_ORDERS.find((w) => w.id === wdCfg.drawdownOrder)?.name || wdCfg.drawdownOrder;
       return {
         tag: `${mc.trials || 500} Trials · ${dm === 'today' ? "Today's $" : 'Future $'}`,
         rows: [
@@ -57,7 +59,8 @@ const HELP_CATALOG = {
           { label: 'Retirement Ages', value: retStr },
           { label: 'Annual Base Spending', value: `${fmtMoney(hhBaseSpend(plan))}/yr` },
           { label: 'Target Retirement Equities', value: `${plan.portfolio.targetEquityPct}%` },
-          { label: 'Roth / Withdrawal Policy', value: `${rothName.split('(')[0].trim()} · ${wdName.split(' ')[0]}`, cls: 'sub' },
+          { label: 'Spending / Drawdown Policy', value: `${spendName.split(' ')[0]} · ${orderName.split(' ')[0]}${wdCfg.threeBucketShield ? ' + 3B' : ''}`, cls: 'sub' },
+          { label: 'Roth Conversion Policy', value: rothName.split('(')[0].trim(), cls: 'sub' },
           { label: 'P10 Stress Floor (Bottom 10%)', value: fmtCompact(hhAmt(mc.p10EndingReal, inflEnd, dm)), cls: 'total' },
         ],
         notes: [
@@ -332,7 +335,7 @@ const HELP_CATALOG = {
   'topbar-shortlink': {
     title: 'Meridian App Short Link',
     category: 'Quick Access',
-    tldr: 'Permanent easy-to-remember shortcut (your deployed Meridian URL) visible across every workspace tab.',
+    tldr: 'Permanent easy-to-remember shortcut (https://tinyurl.com/meridian-app) visible across every workspace tab.',
     meaning: 'Bookmark this link on desktop or open it in iPhone Safari → Share → Add to Home Screen for full-screen mobile PWA access.',
     rules: 'Always requires your owner-only Google Sign-In before any financial data loads.',
     basis: 'SHORT_APP_URL · demoVideos.js',
@@ -343,7 +346,7 @@ const HELP_CATALOG = {
     category: 'Privacy & Sync',
     tldr: 'Backs up every keystroke locally for instant crash recovery and syncs silently to Firestore after 2.5 seconds of inactivity.',
     meaning: 'Your scenarios sync live between desktop and iPhone PWA with zero bank account linking and zero cursor interruption.',
-    rules: 'Locked exclusively to your your personal signed-in Google account (isolated per user) via strict Firestore RBAC rules.',
+    rules: 'Locked exclusively to your owner & invited admin Google accounts via strict Firestore RBAC rules.',
     basis: 'flushPendingSaves() · state.js',
     demoKey: 'overview',
   },
@@ -442,7 +445,7 @@ const HELP_CATALOG = {
     category: 'Healthcare & LTC',
     tldr: 'Compare pre-65 ACA, COBRA, and spouse plans against the 400% FPL cliff and stress-test a 3-year state-adjusted LTC shock.',
     meaning: 'Covers early-retirement healthcare gaps before age 65 and late-life nursing care risk with a 35% living-expense offset.',
-    rules: '2026 FPL is $15,650 + $5,500/person. Stop HSA contributions 6 months prior to Medicare Part A (age 64.5).',
+    rules: 'Official 2026 HHS FPL is $15,960 + $5,680/person ($33,000 for 4 → $132,000 at 400% cliff; higher in AK/HI). Stop HSA contributions 6 months prior to Medicare Part A (age 64.5).',
     basis: 'renderMedicareLtcView() · medicareLtcView.js',
     demoKey: 'medicare',
   },
@@ -584,13 +587,31 @@ const HELP_CATALOG = {
     basis: 'computeRothHeadroom() · taxEngine.js',
     demoKey: 'roth',
   },
+  'card-spending-policy': {
+    title: 'Dynamic Spending Policy (HOW MUCH to Spend)',
+    category: 'Spending Policy',
+    tldr: 'Compares Fixed Real Spending, Guyton-Klinger Guardrails, and Risk-Based Guardrails (Income Lab / Total-Risk framework).',
+    meaning: 'Separates how much you safely spend each year from which tax bucket you pull from — combine freely with any Drawdown Order and 3-Bucket Cash Shield.',
+    rules: 'Risk-Based Guardrails anchor spending to remaining-horizon probability of success, properly crediting future Social Security & mortgage payoffs for early retirees.',
+    basis: 'compareSpendingPolicies() · optimizers.js',
+    demoKey: 'withdrawals',
+  },
+  'card-risk-guardrails': {
+    title: 'Live Risk-Based Guardrail Dollar Triggers',
+    category: 'Total-Risk Guardrails',
+    tldr: 'Translates remaining-horizon Monte Carlo probability of success into exact portfolio dollar triggers for raises and trims.',
+    meaning: 'Instead of watching a static withdrawal rate, you only adjust spending if your portfolio crosses the Upper Prosperity Trigger (95% success) or Lower Preservation Trigger (60% success).',
+    rules: 'Essential Living Floor Protection ensures trims only touch discretionary travel/extras and never cut core essentials or healthcare.',
+    basis: 'analyzeRiskBasedGuardrails() · riskGuardrails.js',
+    demoKey: 'withdrawals',
+  },
   'card-wd-compare': {
-    title: 'Withdrawal Strategy Recommender',
-    category: 'Withdrawals',
-    tldr: 'Tests Standard Sequential, Bracket-Fill Pre-Tax, 3-Bucket Downturn Shield, and Guyton-Klinger Dynamic Guardrails.',
-    meaning: 'Shows Monte Carlo success rate alongside exact survival outcomes in the 2000 Lost Decade and 1966 Stagflation.',
-    rules: '3-Bucket spends Cash in down years (>5% equity drop); Guardrails flex discretionary spending ±10% on ±20% rate shifts.',
-    basis: 'compareWithdrawalStrategies() · optimizers.js',
+    title: 'Account Drawdown Order (WHERE to Pull From)',
+    category: 'Tax Sequencing',
+    tldr: 'Tests Standard Sequential, Bracket-Fill Pre-Tax, Pro-Rata Blended, and ACA-Aware Pre-65 account ordering.',
+    meaning: 'Optimizes which tax bucket funds your annual spending to cut lifetime taxes & RMDs while keeping your Spending Policy and 3-Bucket Cash Shield independent.',
+    rules: 'ACA-Aware Pre-65 prioritizes Cash → High-Basis Brokerage → Roth before age 65 to stay under 400% FPL, then switches to Bracket-Fill at 65+.',
+    basis: 'compareDrawdownOrders() · optimizers.js',
     demoKey: 'withdrawals',
     breakdown(ctx) {
       const mc = ctx.mc;
@@ -599,12 +620,15 @@ const HELP_CATALOG = {
       if (!mc || !sum || !plan) return null;
       const dm = ctx.dollarMode || 'today';
       const inflEnd = sum.finalInflFactor || 1;
-      const wdName = WITHDRAWAL_METHODS.find((w) => w.id === plan.strategy.withdrawalMethod)?.name || plan.strategy.withdrawalMethod;
+      const wdCfg = resolveWithdrawalConfig(plan);
+      const orderName = DRAWDOWN_ORDERS.find((w) => w.id === wdCfg.drawdownOrder)?.name || wdCfg.drawdownOrder;
+      const spendName = SPENDING_POLICIES.find((s) => s.id === wdCfg.spendingPolicy)?.name || wdCfg.spendingPolicy;
       return {
         tag: `Active Strategy · ${dm === 'today' ? "Today's $" : 'Future $'}`,
         rows: [
-          { label: 'Selected Strategy', value: wdName },
-          { label: 'Target Retirement Equities', value: `${plan.portfolio.targetEquityPct}%` },
+          { label: 'Spending Policy', value: spendName },
+          { label: 'Account Drawdown Order', value: orderName },
+          { label: '3-Bucket Cash Shield', value: wdCfg.threeBucketShield ? 'Enabled (2-Yr Cash)' : 'Off' },
           { label: 'Monte Carlo Readiness', value: `${mc.successRate}%` },
           { label: 'P10 Stress Floor', value: fmtCompact(hhAmt(mc.p10EndingReal, inflEnd, dm)), cls: 'total' },
         ],
@@ -612,11 +636,11 @@ const HELP_CATALOG = {
     },
   },
   'card-glidepath': {
-    title: 'Portfolio Glide Path & Bond Tent',
+    title: 'Portfolio Glide Path, Bond Tent & 3-Bucket Cash Shield',
     category: 'Portfolio Mix',
-    tldr: 'Charts your equity, bond, and cash mix across every age including the 5-year retirement Bond Tent.',
-    meaning: 'Temporarily boosts bonds around retirement day 1 to cushion early market drops, then glides back to target equity.',
-    rules: 'Honors your Maintain Target Mix Until Age before stepping down to Post-Target Equities.',
+    tldr: 'Charts your equity, bond, and cash mix across every age plus independent 5-Year Bond Tent and 3-Bucket Cash Shield buffers.',
+    meaning: 'Temporarily boosts bonds around retirement day 1 and optionally taps a 2-year Cash buffer in bear markets (>5% drop) without selling equities low.',
+    rules: 'Combine 3-Bucket Cash Shield freely with any Account Drawdown Order and any Spending Policy.',
     basis: 'renderGlidePathChart() · simulation.js',
     demoKey: 'withdrawals',
   },
@@ -641,10 +665,10 @@ const HELP_CATALOG = {
   'card-medicare-bridge': {
     title: 'Pre-65 Medicare Bridge & 400% FPL Audit',
     category: 'Healthcare',
-    tldr: 'Compares ACA Bronze+HSA, ACA Silver, COBRA (18-mo), and Spouse Employer plans during early-retirement gap years.',
-    meaning: 'Audits each pre-65 year’s projected MAGI against the 2026 Federal Poverty Level to prevent losing ACA subsidies.',
-    rules: 'ACA Bronze HDHP keeps you eligible for tax-deductible HSA contributions until age 64.5.',
-    basis: 'analyzeMedicareBridge() · optimizers.js',
+    tldr: 'Compares ACA Bronze+HSA, ACA Silver, COBRA (18-mo), and Spouse Employer plans against the hard 2026 400% FPL cliff on true final MAGI.',
+    meaning: 'Audits every pre-65 year’s TRUE final MAGI (including Roth conversions, IRA/401k pulls, and realized brokerage capital gains) against the official 2026 HHS 400% FPL cliff ($132,000 for family of 4).',
+    rules: 'Post-2025 ACA rules restore the hard 400% FPL cliff ($1 over = $0 subsidy). Toggle ACA Cliff Guard ON to cap pre-65 Roth conversions below the cliff.',
+    basis: 'calcAcaAnnualCost() · simulation.js',
     demoKey: 'medicare',
   },
   'card-ltc': {
@@ -842,7 +866,9 @@ export function initHoverHelp(store) {
         <div class="hh-layer-label">Model Basis</div>
         <span class="hh-basis-code">${esc(basisText)}</span>
       </div>
-      ${demoUrl ? `<a class="hh-demo-btn" href="${esc(demoUrl)}" target="_blank" rel="noopener noreferrer">▶ Watch Narrated Demo ↗</a>` : ''}
+      <a class="hh-demo-btn" href="${esc(demoUrl)}" target="_blank" rel="noopener noreferrer">
+        ▶ Watch Narrated Demo ↗
+      </a>
     `;
 
     card.style.maxHeight = '';

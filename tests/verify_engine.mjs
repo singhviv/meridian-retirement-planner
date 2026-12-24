@@ -194,9 +194,96 @@ assert.ok(
   depCrash && Number.isFinite(depCrash.depletedAge) && Number.isFinite(depCrash.depletedSpouseAge),
   'Genuinely depleted crash replay reports both primary depletedAge and spouse depletedSpouseAge'
 );
-const { analyzeRothTaxFundingStrategies } = await import('../src/engine/optimizers.js');
+const { analyzeRothTaxFundingStrategies, compareDrawdownOrders, compareSpendingPolicies } = await import('../src/engine/optimizers.js');
+const { getFpl2026 } = await import('../src/data/taxTables2026.js');
+const { analyzeRiskBasedGuardrails } = await import('../src/engine/riskGuardrails.js');
+
 const fundPlan = analyzeRothTaxFundingStrategies(plan);
 assert.ok(fundPlan.waterfall.length === 4 && fundPlan.strategies.length === 6, 'Roth tax funding waterfall (4 steps) and playbook (6 strategies) compute cleanly');
 assert.ok(fundPlan.totalEstConvTaxReal > 0 && fundPlan.coveragePct >= 0 && fundPlan.coveragePct <= 100, 'Roth tax funding computes valid tax cash requirements and coverage');
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (10/10 suites)');
+// 11. Progressive 2026 State Tax (CA 9.3%), Official 2026 ACA 400% FPL ($132k/4), Decoupled Withdrawals & Risk-Based Guardrails
+const caMid = computeAnnualTaxes({
+  filingStatus: 'mfj',
+  stateCode: 'CA',
+  primaryAge: 55,
+  spouseAge: 53,
+  spouseAlive: true,
+  dependentsCount: 2,
+  inflFactor: 1,
+  wagesAndOrdinary: 300000,
+  iraAndRothConv: 0,
+  ltcgIncome: 0,
+  ssGross: 0,
+});
+assert.ok(Math.abs(caMid.stateMarginalRate - 0.093) < 0.0005, `CA MFJ $300k hits exact 9.3% marginal bracket (got ${caMid.stateMarginalRate})`);
+const caLean = computeAnnualTaxes({
+  filingStatus: 'mfj',
+  stateCode: 'CA',
+  primaryAge: 55,
+  spouseAge: 53,
+  spouseAlive: true,
+  dependentsCount: 2,
+  inflFactor: 1,
+  wagesAndOrdinary: 100000,
+  iraAndRothConv: 0,
+  ltcgIncome: 0,
+  ssGross: 0,
+});
+assert.ok(caLean.stateEffectiveRate < 0.045, `CA MFJ $100k has progressive effective rate <4.5% (got ${(caLean.stateEffectiveRate * 100).toFixed(2)}%)`);
+const caHigh = computeAnnualTaxes({
+  filingStatus: 'mfj',
+  stateCode: 'CA',
+  primaryAge: 55,
+  spouseAge: 53,
+  spouseAlive: true,
+  inflFactor: 1,
+  wagesAndOrdinary: 1200000,
+  iraAndRothConv: 0,
+  ltcgIncome: 0,
+  ssGross: 0,
+});
+assert.ok(caHigh.stateMarginalRate >= 0.123, `CA MFJ $1.2M triggers 1% Prop 63/1 surtax (got ${caHigh.stateMarginalRate})`);
+
+// Official 2026 HHS FPL: Family of 4 = $33,000 -> 400% FPL = $132,000
+assert.equal(getFpl2026(4), 33000, '2026 HHS FPL for family of 4 is $33,000');
+assert.equal(getFpl2026(4) * 4, 132000, '400% FPL for family of 4 is $132,000');
+assert.ok(getFpl2026(4, 'AK') > 33000 && getFpl2026(4, 'HI') > 33000, 'AK and HI use higher 2026 HHS FPL tables');
+
+// True Post-Conversion ACA MAGI Cliff Bug Regression Test:
+// Early retiree in CA doing Fill 24% Full Roth conversions must trigger Over 400% Cliff ($0 subsidy)
+const acaPlan = migratePlanSchema(createDemoPlan());
+acaPlan.household.primary.retireAge = 55;
+acaPlan.household.spouse.retireAge = 53;
+acaPlan.strategy.rothStartAge = 55;
+acaPlan.strategy.rothPolicy = 'fill24_full';
+acaPlan.strategy.acaCliffGuard = false;
+const acaProj = runProjection(acaPlan);
+const gapYear = acaProj.rows.find((r) => r.age >= 55 && r.age < 65 && r.magi > r.acaFpl400);
+assert.ok(gapYear, 'Pre-65 gap year with Fill 24% Roth conversions exceeds 400% FPL');
+assert.ok(gapYear.acaOverCliff === true && gapYear.acaSubsidy === 0 && gapYear.acaFplPct > 400, 'High-MAGI pre-65 Roth conversion year accurately triggers hard 400% FPL cliff ($0 subsidy)');
+
+// With ACA Cliff Guard ON + ACA-Aware drawdown, pre-65 Roth conversions are capped below 400% FPL
+acaPlan.strategy.acaCliffGuard = true;
+acaPlan.strategy.drawdownOrder = 'aca_aware';
+const guardedProj = runProjection(acaPlan);
+const guardedGap = guardedProj.rows.find((r) => r.age === gapYear.age);
+assert.ok(guardedGap.rothConversion < gapYear.rothConversion, 'ACA Cliff Guard reduces pre-65 Roth conversions to stay under 400% FPL');
+
+// Decoupled Withdrawal Layers + Risk-Based Guardrails verification
+const rbgPlan = migratePlanSchema(createDemoPlan());
+rbgPlan.strategy.drawdownOrder = 'bracket_fill';
+rbgPlan.strategy.threeBucketShield = true;
+rbgPlan.strategy.spendingPolicy = 'risk_based_guardrails';
+const rbgProj = runProjection(rbgPlan);
+const rbgAnalysis = analyzeRiskBasedGuardrails(rbgPlan, proj.rows);
+assert.ok(rbgAnalysis && rbgAnalysis.lowerPortfolioReal < rbgAnalysis.anchorPortfolioReal && rbgAnalysis.anchorPortfolioReal < rbgAnalysis.upperPortfolioReal, 'Risk-Based Guardrails computes intuitive Lower < Start Portfolio < Upper triggers');
+assert.ok(rbgAnalysis.lowerTrimmedSpendReal >= rbgAnalysis.essentialFloorReal, 'Risk-Based Guardrails protects Essential Living floor');
+assert.ok(rbgAnalysis.schedule.length >= 3, 'Risk-Based Guardrails produces multi-decade retirement trigger schedule');
+const rbgMc = runMonteCarlo(rbgPlan, { trials: 150 });
+assert.ok(rbgMc.successRate >= 90 && rbgMc.medianEndingReal > 1000000 && rbgProj.rows.length > 0, `Risk-Based Guardrails preserves strong readiness & ending wealth (got ${rbgMc.successRate}%, med $${rbgMc.medianEndingReal})`);
+const ddCmp = compareDrawdownOrders(plan);
+const spCmp = compareSpendingPolicies(plan);
+assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOrders (4) and compareSpendingPolicies (3) run cleanly');
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (11/11 suites)');

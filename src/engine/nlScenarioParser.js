@@ -146,18 +146,36 @@ export function parseNaturalLanguageScenario(promptText, basePlan) {
     titleParts.push('Fill 12% Roth');
   }
 
-  // 7. Withdrawal strategy
-  if (/guardrail|guyton/.test(text)) {
+  // 7. Spending Policy, Drawdown Order & 3-Bucket Downside Buffer (3 independent levers)
+  if (/risk[- ]?based\s+guardrail|income\s+lab|total[- ]?risk\s+guardrail/.test(text)) {
+    next.strategy.spendingPolicy = 'risk_based_guardrails';
+    changes.push('Spending Policy → Risk-Based Guardrails (80% target / 95%–60% triggers)');
+    titleParts.push('Risk Guardrails');
+  } else if (/guardrail|guyton/.test(text)) {
+    next.strategy.spendingPolicy = 'guyton_klinger';
     next.strategy.withdrawalMethod = 'guardrails';
-    changes.push('Withdrawal Strategy → Guyton-Klinger Guardrails');
+    changes.push('Spending Policy → Guyton-Klinger Guardrails');
     titleParts.push('GK Guardrails');
-  } else if (/3[- ]?bucket|three[- ]?bucket|downturn\s+shield/.test(text)) {
+  }
+  if (/3[- ]?bucket|three[- ]?bucket|downturn\s+shield/.test(text)) {
+    next.strategy.threeBucketShield = true;
     next.strategy.withdrawalMethod = 'three_bucket';
-    changes.push('Withdrawal Strategy → 3-Bucket Downturn Shield');
+    changes.push('Downside Buffer → 3-Bucket Downturn Shield ON');
     titleParts.push('3-Bucket Shield');
+  }
+  if (/aca[- ]?aware|stay\s+under\s+400%|aca\s+cliff/.test(text)) {
+    next.strategy.drawdownOrder = 'aca_aware';
+    next.strategy.acaCliffGuard = true;
+    changes.push('Drawdown Order → ACA-Aware Pre-65 + 400% FPL Cliff Guard');
+    titleParts.push('ACA-Aware');
+  } else if (/pro[- ]?rata/.test(text)) {
+    next.strategy.drawdownOrder = 'pro_rata';
+    changes.push('Drawdown Order → Pro-Rata Blended');
+    titleParts.push('Pro-Rata');
   } else if (/bracket[- ]?fill/.test(text)) {
+    next.strategy.drawdownOrder = 'bracket_fill';
     next.strategy.withdrawalMethod = 'bracket_fill';
-    changes.push('Withdrawal Strategy → Bracket-Fill Pre-Tax');
+    changes.push('Drawdown Order → Bracket-Fill Pre-Tax');
     titleParts.push('Bracket-Fill');
   }
 

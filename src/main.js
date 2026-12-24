@@ -9,7 +9,7 @@ import {
 } from './firebase.js';
 import { MeridianStore } from './ui/state.js';
 import { initHoverHelp } from './ui/hoverHelp.js';
-import { initChoiceAdvisorGlobalListeners } from './ui/choiceAdvisor.js';
+import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor } from './ui/choiceAdvisor.js';
 import { esc, downloadTextFile } from './ui/format.js';
 import { computeMilestones } from './engine/milestones.js';
 import { createDemoPlan, CURRENT_SCHEMA_VERSION } from './data/defaults.js';
@@ -131,12 +131,12 @@ function bootstrap() {
   // Wire global shell controls
   document.getElementById('sidebar-nav')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-view]');
-    if (btn) store.setActiveView(btn.getAttribute('data-view'));
+    if (btn) { hideChoiceAdvisor(); store.setActiveView(btn.getAttribute('data-view')); }
   });
 
   document.getElementById('mobile-tabbar')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-view]');
-    if (btn) store.setActiveView(btn.getAttribute('data-view'));
+    if (btn) { hideChoiceAdvisor(); store.setActiveView(btn.getAttribute('data-view')); }
   });
 
   document.getElementById('btn-mobile-more')?.addEventListener('click', () => {
@@ -145,7 +145,7 @@ function bootstrap() {
 
   document.querySelectorAll('[data-mobile-view]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      store.setActiveView(btn.getAttribute('data-mobile-view'));
+      hideChoiceAdvisor(); store.setActiveView(btn.getAttribute('data-mobile-view'));
       document.getElementById('mobile-drawer').hidden = true;
     });
   });

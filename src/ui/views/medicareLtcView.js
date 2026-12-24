@@ -16,7 +16,7 @@ export function renderMedicareLtcView(root, store) {
         <h1 class="view-title">Medicare Bridge &amp; Long-Term Care</h1>
         <p class="view-subtitle">Bridge pre-65 healthcare gaps with 2026 ACA 400% FPL cliff monitoring, and stress-test a 3-year late-life LTC shock.</p>
       </div>
-      ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+      <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
     </div>
 
     <div class="card" data-help="card-medicare-bridge">
@@ -54,10 +54,30 @@ export function renderMedicareLtcView(root, store) {
         bridge.gapRows.length
           ? `
           <div class="sub-section">
-            <h3 style="margin:0 0 8px;font-size:14px">Pre-65 ACA 400% Federal Poverty Level Cliff Audit</h3>
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+              <div>
+                <h3 style="margin:0;font-size:14px">Pre-65 ACA 400% Federal Poverty Level Cliff Audit (2026 HHS Guidelines)</h3>
+                <p class="muted-sm" style="margin:2px 0 0">Evaluated on <strong>true final MAGI</strong> (including Roth conversions, IRA/401k withdrawals &amp; realized capital gains). Family of 4 = $33,000 FPL → <strong>$132,000</strong> at 400%.</p>
+              </div>
+              <label class="check-row" style="background:var(--accent-soft);padding:6px 12px;border-radius:9px;border:1px solid var(--accent-border)">
+                <input type="checkbox" id="aca-cliff-guard-toggle" ${plan.strategy.acaCliffGuard ? 'checked' : ''} />
+                <strong>Cap Pre-65 Roth Conversions Under 400% FPL</strong>
+              </label>
+            </div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>Year / Age</th><th class="num">Projected MAGI</th><th class="num">% of 2026 FPL</th><th>ACA Subsidy Status</th><th class="num">Est. Annual Subsidy</th><th class="num">Total Healthcare</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Year / Age</th>
+                    <th class="num">HH Size</th>
+                    <th class="num">400% FPL Cliff</th>
+                    <th class="num">True Final MAGI</th>
+                    <th class="num">% of FPL</th>
+                    <th>ACA Subsidy Status</th>
+                    <th class="num">Est. Annual Subsidy</th>
+                    <th class="num">Total Healthcare</th>
+                  </tr>
+                </thead>
                 <tbody>
                   ${bridge.gapRows
                     .map((r) => {
@@ -65,6 +85,8 @@ export function renderMedicareLtcView(root, store) {
                       return `
                         <tr class="${r.acaOverCliff ? 'row-warn' : ''}">
                           <td><strong>${r.year}</strong> · Age ${r.age}</td>
+                          <td class="num">${r.acaHouseholdSize || 2}</td>
+                          <td class="num"><strong>${esc(fmtMoney(sc(r.acaFpl400 || 0)))}</strong></td>
                           <td class="num">${esc(fmtMoney(sc(r.magi)))}</td>
                           <td class="num"><strong>${Math.round(r.acaFplPct)}%</strong></td>
                           <td><span class="badge ${r.acaOverCliff ? 'badge-amber' : 'badge-green'}">${r.acaOverCliff ? 'Over 400% Cliff' : 'Subsidy Eligible'}</span></td>
@@ -122,6 +144,10 @@ export function renderMedicareLtcView(root, store) {
     btn.addEventListener('click', () => {
       store.mutateActivePlan((p) => { p.strategy.medicareBridge = btn.getAttribute('data-pick-bridge'); });
     });
+  });
+
+  root.querySelector('#aca-cliff-guard-toggle')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.acaCliffGuard = e.target.checked; });
   });
 
   root.querySelector('#ltc-shock-toggle')?.addEventListener('change', (e) => {

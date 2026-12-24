@@ -13,7 +13,8 @@ export const ROTH_POLICIES = [
   { id: 'fill24_full', name: 'Fill 24% Federal Bracket (Full)', short: 'Fill 24% Full' },
 ];
 
-export const WITHDRAWAL_METHODS = [
+// Layer 1: Account Drawdown Order (WHERE you pull cash from to minimize lifetime tax)
+export const DRAWDOWN_ORDERS = [
   {
     id: 'standard',
     name: 'Standard Sequential',
@@ -27,18 +28,44 @@ export const WITHDRAWAL_METHODS = [
     detail: 'Smooths lifetime marginal tax brackets and trims future RMD spikes without aggressive Roth conversions.',
   },
   {
-    id: 'three_bucket',
-    name: '3-Bucket Downturn Shield',
-    tagline: '2-year Cash bucket shields equities in bear markets',
-    detail: 'Spends Cash first when stocks drop >5% and refills Cash during strong rallies to defeat sequence-of-returns risk.',
+    id: 'pro_rata',
+    name: 'Pro-Rata Blended',
+    tagline: 'Proportional pulls across Brokerage & Pre-Tax',
+    detail: 'Draws proportionally from Taxable and Pre-Tax accounts to keep effective tax rates steady and moderate RMDs.',
   },
   {
-    id: 'guardrails',
-    name: 'Guyton-Klinger Guardrails',
-    tagline: '±10% discretionary flex on ±20% withdrawal shifts',
-    detail: 'Dynamically trims discretionary travel/extras during prolonged drawdowns and boosts spending in bull markets.',
+    id: 'aca_aware',
+    name: 'ACA-Aware Pre-65',
+    tagline: 'Cash → Brokerage → Roth pre-65, Bracket-Fill 65+',
+    detail: 'Prioritizes low-MAGI sources during pre-Medicare bridge years to preserve ACA subsidies under 400% FPL.',
   },
 ];
+
+// Layer 3: Dynamic Spending / Safe Withdrawal Rate Policy (HOW MUCH you spend each year)
+export const SPENDING_POLICIES = [
+  {
+    id: 'fixed',
+    name: 'Fixed Real Spending',
+    tagline: 'Inflation-adjusted Spending Smile (constant real path)',
+    detail: 'Follows your Go-Go / Slow-Go / No-Go budget steadily regardless of market swings — simple, but requires higher reserves.',
+  },
+  {
+    id: 'guyton_klinger',
+    name: 'Guyton-Klinger Guardrails',
+    tagline: '±10% discretionary flex on ±20% withdrawal-rate shifts',
+    detail: 'Classic withdrawal-rate corridor rule. Useful for steady retirees, though ignores future Social Security jumps.',
+  },
+  {
+    id: 'risk_based_guardrails',
+    name: 'Risk-Based Guardrails',
+    tagline: 'Income Lab / Total-Risk triggers anchored to live probability of success',
+    detail: 'Adjusts spending only when remaining-horizon success rate crosses Upper (95%) or Lower (60%) guardrails — accounts for future SS, rentals & mortgages.',
+    featured: true,
+  },
+];
+
+// Legacy export kept for backwards compatibility
+export const WITHDRAWAL_METHODS = DRAWDOWN_ORDERS;
 
 // 1. Compare all 6 multi-year Roth conversion policies + Brokerage vs IRA tax funding
 export function compareRothPolicies(plan) {
@@ -108,8 +135,8 @@ export function analyzeRothTaxFundingStrategies(plan, rothCmp = null) {
     const convReal = r.rothConversion / (r.inflFactor || 1);
     const marg = Math.max(0.12, Number(r.marginalRate) || 0.22);
     const stInfo = getStateInfo(r.state || hh.retirementState || hh.state);
-    const stEff = stInfo.iraExempt ? 0 : stInfo.rate;
-    const estTaxReal = convReal * (marg + stEff);
+    const stMarg = stInfo.iraExempt ? 0 : (Number(r.stateMarginalRate) || stInfo.rate);
+    const estTaxReal = convReal * (marg + stMarg);
     totalConvReal += convReal;
     totalEstConvTaxReal += estTaxReal;
     if (estTaxReal > peakAnnualTaxReal) peakAnnualTaxReal = estTaxReal;
@@ -285,15 +312,37 @@ function fmtCompactSimple(val) {
   return `${sign}$${Math.round(abs)}`;
 }
 
-// 2. Compare all 4 Withdrawal Strategies (MC success + taxes + 2000 & 1966 crash survival)
-export function compareWithdrawalStrategies(plan) {
-  return WITHDRAWAL_METHODS.map((m) => {
-    const mc = runMonteCarlo(plan, { withdrawalOverride: m.id, trials: 250 });
-    const crashes = runHistoricalCrashStressTests(plan, { withdrawalOverride: m.id });
+// 2a. Compare all 4 Account Drawdown Orders (WHERE to pull from — keeps active Spending Policy & 3-Bucket constant)
+export function compareDrawdownOrders(plan) {
+  return DRAWDOWN_ORDERS.map((m) => {
+    const mc = runMonteCarlo(plan, { drawdownOrderOverride: m.id, trials: 200 });
+    const crashes = runHistoricalCrashStressTests(plan, { drawdownOrderOverride: m.id });
     const c2000 = crashes.find((c) => c.id === '2000_lost_decade');
     const c1966 = crashes.find((c) => c.id === '1966_stagflation');
     return {
       ...m,
+      successRate: mc.successRate,
+      medianEndingReal: mc.medianEndingReal,
+      p10EndingReal: mc.p10EndingReal,
+      lifetimeTaxesReal: mc.base.summary.lifetimeTaxPlusIrmaaReal,
+      heirLegacyReal: mc.base.summary.heirAfterTaxReal,
+      survives2000: c2000?.survived ?? true,
+      survives1966: c1966?.survived ?? true,
+      end2000Real: c2000?.endingPortfolioReal ?? 0,
+      end1966Real: c1966?.endingPortfolioReal ?? 0,
+    };
+  });
+}
+
+// 2b. Compare all 3 Dynamic Spending Policies (HOW MUCH to spend — Fixed vs Guyton-Klinger vs Risk-Based Guardrails)
+export function compareSpendingPolicies(plan) {
+  return SPENDING_POLICIES.map((pol) => {
+    const mc = runMonteCarlo(plan, { spendingPolicyOverride: pol.id, trials: 200 });
+    const crashes = runHistoricalCrashStressTests(plan, { spendingPolicyOverride: pol.id });
+    const c2000 = crashes.find((c) => c.id === '2000_lost_decade');
+    const c1966 = crashes.find((c) => c.id === '1966_stagflation');
+    return {
+      ...pol,
       successRate: mc.successRate,
       medianEndingReal: mc.medianEndingReal,
       p10EndingReal: mc.p10EndingReal,
@@ -304,6 +353,11 @@ export function compareWithdrawalStrategies(plan) {
       end1966Real: c1966?.endingPortfolioReal ?? 0,
     };
   });
+}
+
+// Legacy alias kept for compatibility
+export function compareWithdrawalStrategies(plan) {
+  return compareDrawdownOrders(plan);
 }
 
 // 3. Asset Location Advisor (maps target equities/bonds/cash across tax buckets + tax-alpha estimate)

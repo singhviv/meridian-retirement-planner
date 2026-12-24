@@ -1,5 +1,5 @@
 import { esc, fmtCompact, displayAmount } from '../format.js';
-import { deepClone } from '../../data/defaults.js';
+import { deepClone, resolveWithdrawalConfig } from '../../data/defaults.js';
 import { parseNaturalLanguageScenario, NL_EXAMPLE_PROMPTS } from '../../engine/nlScenarioParser.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
 
@@ -15,12 +15,15 @@ function formatRetireAges(plan) {
 
 function formatStrategyShort(plan) {
   const roth = plan?.strategy?.rothPolicy || 'none';
-  const wd = plan?.strategy?.withdrawalMethod || 'standard';
-  const wdShort =
-    wd === 'three_bucket' ? 'bucket' :
-    wd === 'guardrails' ? 'guardrails' :
-    wd === 'bracket_fill' ? 'bracket' : 'standard';
-  return `${roth} · ${wdShort}`;
+  const cfg = resolveWithdrawalConfig(plan);
+  const spendShort =
+    cfg.spendingPolicy === 'risk_based_guardrails' ? 'Risk Guardrails' :
+    cfg.spendingPolicy === 'guyton_klinger' ? 'GK Guardrails' : 'Fixed';
+  const orderShort =
+    cfg.drawdownOrder === 'aca_aware' ? 'ACA-Aware' :
+    cfg.drawdownOrder === 'bracket_fill' ? 'Bracket' :
+    cfg.drawdownOrder === 'pro_rata' ? 'Pro-Rata' : 'Std';
+  return `${roth} · ${spendShort} · ${orderShort}${cfg.threeBucketShield ? ' + 3B' : ''}`;
 }
 
 export function renderScenariosView(root, store) {
@@ -53,7 +56,7 @@ export function renderScenariosView(root, store) {
         <p class="view-subtitle">Clone your active plan to test retiring earlier, relocating to a 0% tax state, downsizing, or LTC shocks.</p>
       </div>
       <div class="btn-row">
-        ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+        <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
         <button type="button" class="btn btn-primary" id="sc-dup-active">+ Duplicate Active Plan</button>
       </div>
     </div>
@@ -240,8 +243,8 @@ export function renderScenariosView(root, store) {
         name = 'Relocate to 0% Tax State (FL)';
         copy.household.retirementState = 'FL';
       } else if (tpl === 'gk_irmaa') {
-        name = 'Guyton-Klinger + IRMAA Roth';
-        copy.strategy.withdrawalMethod = 'guardrails';
+        name = 'Risk-Based Guardrails + IRMAA Roth';
+        copy.strategy.spendingPolicy = 'risk_based_guardrails';
         copy.strategy.rothPolicy = 'fill22_irmaa1';
       } else if (tpl === 'downsize') {
         name = 'Downsize Home at Age 72';

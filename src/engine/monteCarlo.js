@@ -1,5 +1,7 @@
 import { MARKET_ASSUMPTIONS, HISTORICAL_CRASHES } from '../data/historicalReturns.js';
+import { resolveWithdrawalConfig } from '../data/defaults.js';
 import { runProjection } from './simulation.js';
+import { buildRiskGuardrailContext, buildFastGuardrailLookup } from './riskGuardrails.js';
 import { getAgeFromDob, BASE_YEAR } from '../data/taxTables2026.js';
 
 // Deterministic Mulberry32 PRNG so Monte Carlo results are reproducible & flicker-free
@@ -31,6 +33,9 @@ function percentile(sorted, p) {
 // Fast 500-trial correlated Monte Carlo engine (executes in ~40-120ms)
 export function runMonteCarlo(plan, options = {}) {
   const trials = options.trials || 500;
+  const wdCfg = resolveWithdrawalConfig(plan, options);
+  const { threeBucketShield, spendingPolicy, riskGuardrails } = wdCfg;
+
   const baseProj = runProjection(plan, options);
   const baseRows = baseProj.rows;
   const nYears = baseRows.length;
@@ -46,6 +51,20 @@ export function runMonteCarlo(plan, options = {}) {
     };
   }
 
+  // Build fast remaining-horizon risk trigger lookup when Risk-Based Guardrails are active
+  let fastRbg = null;
+  let flowSourceRows = baseRows;
+  if (spendingPolicy === 'risk_based_guardrails') {
+    const fixedRef = runProjection(plan, {
+      ...options,
+      spendingPolicyOverride: 'fixed',
+      _skipGuardrailPrepass: true,
+    });
+    flowSourceRows = fixedRef.rows;
+    const rbgCtx = buildRiskGuardrailContext(plan, fixedRef.rows, 120);
+    fastRbg = buildFastGuardrailLookup(rbgCtx, riskGuardrails);
+  }
+
   const rng = createRng(options.seed || 20260415);
   const M = MARKET_ASSUMPTIONS;
   const inflBase = Number(plan.expenses.inflationRate) || M.inflation.mean;
@@ -59,10 +78,10 @@ export function runMonteCarlo(plan, options = {}) {
   const l32 = (c23 - c12 * c13) / l22;
   const l33 = Math.sqrt(Math.max(0.01, 1 - c13 * c13 - l32 * l32));
 
-  // Pre-extract base annual net cash-flow ratio & portfolio mix for lightning-fast trial stepping
-  // (incorporates base tax efficiency, withdrawals, contributions, and 3-bucket downturn shield)
-  const isThreeBucket = (options.withdrawalOverride || plan.strategy.withdrawalMethod) === 'three_bucket';
-  const isGuardrails = (options.withdrawalOverride || plan.strategy.withdrawalMethod) === 'guardrails';
+  const isThreeBucket = threeBucketShield;
+  const isGuytonKlinger = spendingPolicy === 'guyton_klinger';
+  const isRiskGuardrails = spendingPolicy === 'risk_based_guardrails' && Boolean(fastRbg);
+
   const startSpendable =
     (baseRows[0].endSpendable || 0) /
     Math.max(0.5, 1 + (baseRows[0].mix.equity * M.equity.nominalMean + baseRows[0].mix.bond * M.bond.nominalMean + baseRows[0].mix.cash * M.cash.nominalMean)) +
@@ -78,15 +97,21 @@ export function runMonteCarlo(plan, options = {}) {
       (plan.accounts.customBuckets || []).reduce((s, b) => s + (b.spendable === false ? 0 : Number(b.balance) || 0), 0)
   );
 
-  // Per-year real net cash flows from the detailed deterministic engine (positive = net deposit, negative = net withdrawal)
-  const yearlyNetFlowsReal = baseRows.map((r) => {
+  // Per-year real net cash flows from the un-guardrailed deterministic engine (positive = net deposit, negative = net withdrawal)
+  const yearlyNetFlowsReal = flowSourceRows.map((r) => {
     const grossWd = r.wdPreTax + r.wdBrokerage + r.wdCash + r.wdRoth + r.wdHsa;
     const netFlowNom = r.surplusReinvested - grossWd;
+    const livingReal = ((r.essentialSpending || 0) + (r.discretionarySpending || 0)) / r.inflFactor;
+    const essentialReal = (r.essentialSpending || 0) / r.inflFactor;
+    const effTax = Math.min(0.38, Math.max(0.05, r.effectiveRate || 0.14));
     return {
       age: r.age,
       year: r.year,
       isRetired: r.isRetired,
       netFlowReal: netFlowNom / r.inflFactor,
+      livingReal,
+      essentialReal,
+      taxGrossUp: 1 / Math.max(0.6, 1 - effTax),
       discShare: r.discretionarySpending / Math.max(1, r.essentialSpending + r.discretionarySpending),
       mix: r.mix,
       baseInflFactor: r.inflFactor,
@@ -102,6 +127,7 @@ export function runMonteCarlo(plan, options = {}) {
     let cumInfl = 1.0;
     let survived = true;
     let gkMult = 1.0;
+    let rbgMult = 1.0;
 
     for (let y = 0; y < nYears; y++) {
       const f = yearlyNetFlowsReal[y];
@@ -137,11 +163,35 @@ export function runMonteCarlo(plan, options = {}) {
 
       // Apply flow in nominal dollars of this trial's inflation path
       let flowNom = f.netFlowReal * cumInfl;
-      if (isGuardrails && f.isRetired && flowNom < 0 && bal > 0) {
+      if (isGuytonKlinger && f.isRetired && flowNom < 0 && bal > 0) {
         const wdRate = -flowNom / bal;
         if (wdRate > 0.055) gkMult = Math.max(0.78, gkMult * 0.9);
         else if (wdRate < 0.032) gkMult = Math.min(1.15, gkMult * 1.08);
         flowNom *= 1 - f.discShare * (1 - gkMult);
+      } else if (isRiskGuardrails && f.isRetired && bal > 0) {
+        const trig = fastRbg.table[y];
+        if (trig && trig.wTarget > 10000) {
+          const balReal = bal / cumInfl;
+          const stepCap = (fastRbg.cfg.maxAnnualChangePct || 10) / 100;
+          // Compare current wealth against lower/upper thresholds scaled for active spending multiplier
+          const scaledLower = trig.wLower * Math.max(0.5, rbgMult);
+          const scaledUpper = trig.wUpper * Math.max(0.5, rbgMult);
+          if (balReal < scaledLower) {
+            const desiredM = Math.max(0.55, rbgMult * (balReal / Math.max(1, trig.wTarget * rbgMult)));
+            rbgMult = Math.max(0.55, Math.max(rbgMult * (1 - stepCap), Math.min(rbgMult, desiredM)));
+          } else if (balReal > scaledUpper && rbgMult < 1.35) {
+            // Prosperity raise: modest bounded step-up (never depleting safety margin)
+            const desiredM = Math.min(1.35, rbgMult * (1 + stepCap * 0.6));
+            rbgMult = Math.min(1.35, desiredM);
+          }
+          let adjLiving = f.livingReal * rbgMult;
+          if (fastRbg.cfg.floorAtEssential && adjLiving < f.essentialReal) {
+            adjLiving = f.essentialReal;
+          }
+          const deltaReal = adjLiving - f.livingReal;
+          const taxAdjDelta = deltaReal >= 0 ? deltaReal * f.taxGrossUp : deltaReal;
+          flowNom = (f.netFlowReal - taxAdjDelta) * cumInfl;
+        }
       }
 
       // 3-Bucket shield slightly dampens sequence-of-returns drag during deep equity crashes
@@ -204,6 +254,14 @@ export function runHistoricalCrashStressTests(plan, options = {}) {
   const retIdx = Math.max(0, (Number(plan.household.primary.retireAge) || 60) - pStartAge);
   const M = MARKET_ASSUMPTIONS;
   const inflBase = Number(plan.expenses.inflationRate) || 0.025;
+  const wdCfg = resolveWithdrawalConfig(plan, options);
+
+  // Build RBG context once across all 4 crash sequences for fast execution
+  let sharedRbgCtx = options._rbgCtx || null;
+  if (wdCfg.spendingPolicy === 'risk_based_guardrails' && !sharedRbgCtx) {
+    const fixedPre = runProjection(plan, { ...options, spendingPolicyOverride: 'fixed', _skipGuardrailPrepass: true });
+    sharedRbgCtx = buildRiskGuardrailContext(plan, fixedPre.rows, 140);
+  }
 
   return HISTORICAL_CRASHES.map((crash) => {
     // Build full horizon return schedule: normal assumptions before retirement, crash sequence at retirement, then normal
@@ -222,7 +280,7 @@ export function runHistoricalCrashStressTests(plan, options = {}) {
       }
     }
 
-    const proj = runProjection(plan, { ...options, annualReturns: schedule });
+    const proj = runProjection(plan, { ...options, annualReturns: schedule, _rbgCtx: sharedRbgCtx });
     const series = proj.rows.map((r) => ({
       age: r.age,
       spouseAge: r.spouseAge,
