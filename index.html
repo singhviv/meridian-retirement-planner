@@ -8,15 +8,15 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Meridian" />
   <title>Meridian — Retirement Planner</title>
-  <link rel="manifest" href="/manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
 </head>
 <body>
-  <!-- Private Owner Sign-In Gate -->
+  <!-- Optional Multi-Tenant Cloud Sign-In Gate -->
   <div id="auth-gate" class="auth-gate">
     <div class="auth-card">
       <div class="auth-brand">
@@ -29,12 +29,12 @@
         </div>
         <div>
           <h1 class="auth-title">Meridian</h1>
-          <p class="auth-subtitle">Private Retirement Planner</p>
+          <p class="auth-subtitle">Retirement &amp; Tax Planner</p>
         </div>
       </div>
 
       <p class="auth-desc" id="auth-desc">
-        This private retirement workspace is restricted to the owner and invited Gmail users. Sign in with your authorized Google account to access your retirement scenarios across desktop and mobile.
+        Sign in with Google to sync your personal retirement plans privately across desktop and mobile — or explore locally in your browser with zero sign-in.
       </p>
 
       <div id="auth-error" class="auth-alert" role="alert" hidden></div>
@@ -50,20 +50,14 @@
           <span>Sign in with Google</span>
         </button>
 
-        <div class="auth-divider"><span>Invited new user?</span></div>
+        <div class="auth-divider"><span>Or explore with sample data</span></div>
 
         <button id="btn-google-login-new" class="btn btn-secondary auth-btn" type="button">
-          <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
-            <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.71v2.26h2.92a8.78 8.78 0 0 0 2.68-6.61z"/>
-            <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z"/>
-            <path fill="#FBBC05" d="M3.96 10.71A5.41 5.41 0 0 1 3.68 9c0-.59.1-1.17.28-1.71V4.96H.96A9 9 0 0 0 0 9c0 1.45.35 2.82.96 4.04l3-2.33z"/>
-            <path fill="#EA4335" d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z"/>
-          </svg>
           <span>Continue Locally Without Sign-In</span>
         </button>
 
         <p class="muted-sm" style="text-align:center;margin-top:2px">
-          New users can log in only after their Gmail address is added by the owner in Account Management.
+          Every signed-in user gets an isolated private cloud vault. Local mode saves directly in your browser.
         </p>
 
         <a id="btn-open-browser" class="btn btn-secondary auth-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>
@@ -74,9 +68,9 @@
       <div class="auth-footer">
         <span>Zero bank account linking</span>
         <span>·</span>
-        <span>Invite-only access</span>
+        <span>100% browser math</span>
         <span>·</span>
-        
+        <span>Private per-user vault</span>
       </div>
     </div>
   </div>

@@ -1,5 +1,7 @@
 # Meridian Retirement Planner (Multi-Tenant Cloud & Self-Hostable Edition)
 
+> **Live Public Demo (Local-First — Zero Sign-In):** https://singhviv.github.io/meridian-retirement-planner/
+
 An interactive, privacy-first retirement planning web application with **2026 IRS federal & 50-state tax modeling**, **500-trial correlated Monte Carlo simulation**, **4 historical bear-market crash replays**, **6-policy Roth conversion optimization + Tax Funding Cash-Sourcing Playbook**, **Medicare IRMAA 2-year lookback**, **SECURE 2.0 RMDs & heir legacy valuation**, **live Choice Trade-Offs (Pros & Cons) popups**, and **5-layer Hover Help with live plan numbers**.
 
 All financial math executes **100% client-side in your browser** with zero bank linking and starts with a completely fictitious sample household (**Alex & Maya**).
