@@ -335,7 +335,7 @@ const HELP_CATALOG = {
   'topbar-shortlink': {
     title: 'Meridian App Short Link',
     category: 'Quick Access',
-    tldr: 'Permanent easy-to-remember shortcut (https://tinyurl.com/meridian-app) visible across every workspace tab.',
+    tldr: 'Quick bookmark link for your Meridian Retirement Planner workspace.',
     meaning: 'Bookmark this link on desktop or open it in iPhone Safari → Share → Add to Home Screen for full-screen mobile PWA access.',
     rules: 'Always requires your owner-only Google Sign-In before any financial data loads.',
     basis: 'SHORT_APP_URL · demoVideos.js',
