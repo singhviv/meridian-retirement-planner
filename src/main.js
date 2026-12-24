@@ -13,6 +13,7 @@ import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor } from './ui/choice
 import { esc, downloadTextFile } from './ui/format.js';
 import { computeMilestones } from './engine/milestones.js';
 import { createDemoPlan, CURRENT_SCHEMA_VERSION } from './data/defaults.js';
+import { PUBLIC_DEMO_LIST, getDemoVideoForView } from './data/demoVideos.js';
 import { renderOverviewView } from './ui/views/overviewView.js';
 import { renderPlanView } from './ui/views/planView.js';
 import { renderCashFlowView } from './ui/views/cashFlowView.js';
@@ -265,21 +266,90 @@ function bootstrap() {
     }
   });
 
-  // Modal close handlers + Escape key
+  // Built-in Narrated Demo Video Player Modal (handles all Watch Demo buttons & Hover Help demo links)
+  const demoModal = document.getElementById('demo-video-modal');
+  const demoVideoEl = document.getElementById('demo-video-player');
+  const demoTitleEl = document.getElementById('demo-video-title');
+  const demoSubEl = document.getElementById('demo-video-sub');
+  const demoRawLink = document.getElementById('demo-video-open-raw');
+  const demoChapBar = document.getElementById('demo-chapter-bar');
+
+  const stopDemoVideo = () => {
+    if (demoVideoEl) {
+      demoVideoEl.pause();
+    }
+  };
+
+  const openDemoByUrl = (href) => {
+    if (!demoModal || !demoVideoEl) return;
+    const matched =
+      PUBLIC_DEMO_LIST.find((d) => href && (href.endsWith(d.url.replace('./', '')) || href === d.url)) ||
+      getDemoVideoForView(store.activeView, store.activePlanTab);
+
+    if (demoTitleEl) demoTitleEl.textContent = matched.title;
+    if (demoSubEl) demoSubEl.textContent = matched.subtitle || '';
+    if (demoRawLink) demoRawLink.href = matched.url;
+
+    if (demoChapBar) {
+      demoChapBar.innerHTML = PUBLIC_DEMO_LIST.map(
+        (d) => `<button type="button" class="demo-chap-btn ${d.key === matched.key ? 'active' : ''}" data-demo-key="${d.key}">${esc(d.short)}</button>`
+      ).join('');
+      demoChapBar.querySelectorAll('[data-demo-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = PUBLIC_DEMO_LIST.find((x) => x.key === btn.getAttribute('data-demo-key'));
+          if (picked) openDemoByUrl(picked.url);
+        });
+      });
+    }
+
+    if (demoVideoEl.getAttribute('data-src') !== matched.url) {
+      demoVideoEl.setAttribute('data-src', matched.url);
+      demoVideoEl.src = matched.url;
+      demoVideoEl.load();
+    } else {
+      demoVideoEl.currentTime = 0;
+    }
+    demoModal.hidden = false;
+    demoVideoEl.play().catch(() => {});
+  };
+
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a.watch-demo-btn, a.hh-demo-btn');
+    if (!link) return;
+    const href = link.getAttribute('href') || '';
+    if (href.includes('demos/') || href === '' || href.endsWith('.mp4')) {
+      e.preventDefault();
+      openDemoByUrl(href);
+    }
+  });
+
+  // Modal close handlers + Escape key (also pause video cleanly)
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-close-modal');
+      if (id === 'demo-video-modal') stopDemoVideo();
       document.getElementById(id).hidden = true;
     });
   });
+  demoModal?.addEventListener('click', (e) => {
+    if (e.target === demoModal) {
+      stopDemoVideo();
+      demoModal.hidden = true;
+    }
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      stopDemoVideo();
       document.querySelectorAll('.modal-backdrop').forEach((m) => { m.hidden = true; });
     }
   });
 
   store.subscribe(() => renderApp(store));
   store.onSaveStatusChange(() => updateSaveStatusUi(store));
+  if (store.initialized) {
+    renderApp(store);
+    updateSaveStatusUi(store);
+  }
 }
 
 function updateSaveStatusUi(store) {

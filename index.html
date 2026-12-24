@@ -279,6 +279,26 @@
     </div>
   </div>
 
+  <!-- Built-in Narrated Demo Video Player Modal -->
+  <div id="demo-video-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-xl demo-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 class="serif-title" id="demo-video-title">Narrated Feature Walkthrough</h2>
+          <p class="muted-sm" id="demo-video-sub">1080p HD walkthrough recorded on the Alex &amp; Maya sample household.</p>
+        </div>
+        <div class="modal-header-actions">
+          <a id="demo-video-open-raw" class="btn btn-sm btn-secondary" href="./demos/overview.mp4" target="_blank" rel="noopener noreferrer">Open MP4 ↗</a>
+          <button type="button" class="btn btn-sm btn-secondary" data-close-modal="demo-video-modal">Close</button>
+        </div>
+      </div>
+      <div class="demo-chapter-bar" id="demo-chapter-bar"></div>
+      <div class="demo-player-wrap">
+        <video id="demo-video-player" class="demo-video-player" controls playsinline preload="metadata"></video>
+      </div>
+    </div>
+  </div>
+
   <!-- 5-Layer Hover Help Popover -->
   <div id="hover-help-card" class="hover-help-card" hidden role="tooltip"></div>
 
