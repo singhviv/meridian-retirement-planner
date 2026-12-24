@@ -28,7 +28,10 @@ export function renderOverviewView(root, store) {
   const p10End = displayAmount(mc.p10EndingReal, inflEnd, dm);
   const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : (sum.lifetimeTaxPlusIrmaaNominal ?? displayAmount(sum.lifetimeTaxPlusIrmaaReal, inflEnd * 0.65, dm));
   const lifeIrmaa = dm === 'today' ? sum.lifetimeIrmaaReal : (sum.lifetimeIrmaaNominal ?? displayAmount(sum.lifetimeIrmaaReal, inflEnd * 0.65, dm));
-  const heirLeg = displayAmount(sum.heirAfterTaxReal, inflEnd, dm);
+  const heirLegReal = mc.medianHeirLegacyReal ?? sum.heirAfterTaxReal;
+  const heirTaxFreePct = mc.medianHeirTaxFreeSharePct ?? sum.heirTaxFreeSharePct;
+  const heirLeg = displayAmount(heirLegReal, inflEnd, dm);
+  const showNetWorth = store.fanChartMode === 'networth';
 
   const crashes = runHistoricalCrashStressTests(plan);
   const widow = analyzeWidowTaxTrap(plan, base);
@@ -89,7 +92,7 @@ export function renderOverviewView(root, store) {
       <div class="kpi-card" data-help="kpi-ending">
         <div class="kpi-label">Median Ending Portfolio <span class="hh-q">?</span></div>
         <div class="kpi-value">${esc(fmtCompact(medEnd))}</div>
-        <div class="kpi-sub">Spendable accounts only · P10 Floor: <strong>${esc(fmtCompact(p10End))}</strong></div>
+        <div class="kpi-sub">Spendable accounts only (P50) · P10 Floor: <strong>${esc(fmtCompact(p10End))}</strong></div>
       </div>
       <div class="kpi-card" data-help="kpi-taxes">
         <div class="kpi-label">Lifetime Taxes + IRMAA <span class="hh-q">?</span></div>
@@ -99,7 +102,7 @@ export function renderOverviewView(root, store) {
       <div class="kpi-card" data-help="kpi-legacy">
         <div class="kpi-label">Heir After-Tax Legacy <span class="hh-q">?</span></div>
         <div class="kpi-value good">${esc(fmtCompact(heirLeg))}</div>
-        <div class="kpi-sub">Incl. Real Estate · ${sum.heirTaxFreeSharePct}% tax-free / stepped-up</div>
+        <div class="kpi-sub">P50 Spendable + Real Estate · ${heirTaxFreePct}% tax-free / stepped-up</div>
       </div>
     </div>
 
@@ -116,14 +119,25 @@ export function renderOverviewView(root, store) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Portfolio Projection &amp; Confidence Bands <span class="hh-q">?</span></h2>
-            <p class="card-subtitle">Hover over any year to inspect P90, P50 Median, P10 Stress Floor, and Cumulative Lifetime Taxes + IRMAA.</p>
+            <p class="card-subtitle">${
+              showNetWorth
+                ? 'Showing liquid spendable bands (P10–P90) plus the purple P50 Heir After-Tax Legacy line (incl. Real Estate &amp; Earmarked).'
+                : 'Showing liquid spendable accounts only (P10–P90) + Cumulative Taxes — toggle + Heir Legacy to include Real Estate.'
+            }</p>
           </div>
-          <span class="badge badge-green">${dm === 'today' ? "Today's $" : "Future Nominal $"}</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="segmented" role="group" aria-label="Chart scope">
+              <button type="button" class="seg-btn ${!showNetWorth ? 'active' : ''}" data-fan-mode="spendable">Spendable Only</button>
+              <button type="button" class="seg-btn ${showNetWorth ? 'active' : ''}" data-fan-mode="networth">+ Heir Legacy &amp; Real Estate</button>
+            </div>
+            <span class="badge badge-green">${dm === 'today' ? "Today's $" : "Future Nominal $"}</span>
+          </div>
         </div>
         ${renderFanChart(mc.bands, pRetAge, dm, {
           primaryName: pName,
           spouseRetireAge: sRetAge,
           spouseName: sName,
+          showNetWorth,
         })}
       </div>
 
@@ -481,6 +495,13 @@ export function renderOverviewView(root, store) {
           p.strategy.withdrawalMethod = oldOrder;
         });
       },
+    });
+  });
+
+  root.querySelectorAll('[data-fan-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.fanChartMode = btn.getAttribute('data-fan-mode') === 'networth' ? 'networth' : 'spendable';
+      store.emit();
     });
   });
 

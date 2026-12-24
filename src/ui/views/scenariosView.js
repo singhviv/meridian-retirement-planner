@@ -45,7 +45,7 @@ export function renderScenariosView(root, store) {
       successRate: mc.successRate,
       medianEnd: displayAmount(mc.medianEndingReal, inflEnd, dm),
       lifeTax: displayAmount(sum.lifetimeTaxPlusIrmaaReal, inflEnd * 0.65, dm),
-      heirLeg: displayAmount(sum.heirAfterTaxReal, inflEnd, dm),
+      heirLeg: displayAmount(mc.medianHeirLegacyReal ?? sum.heirAfterTaxReal, inflEnd, dm),
     };
   });
 

@@ -82,25 +82,14 @@ export function runMonteCarlo(plan, options = {}) {
   const isGuytonKlinger = spendingPolicy === 'guyton_klinger';
   const isRiskGuardrails = spendingPolicy === 'risk_based_guardrails' && Boolean(fastRbg);
 
-  const startSpendable =
-    (baseRows[0].endSpendable || 0) /
-    Math.max(0.5, 1 + (baseRows[0].mix.equity * M.equity.nominalMean + baseRows[0].mix.bond * M.bond.nominalMean + baseRows[0].mix.cash * M.cash.nominalMean)) +
-    Math.max(0, baseRows[0].wdPreTax + baseRows[0].wdBrokerage + baseRows[0].wdCash + baseRows[0].wdRoth - baseRows[0].surplusReinvested);
+  const startSpendable = baseRows[0].startSpendable || 0;
+  const initialPortfolio = Math.max(1, startSpendable);
 
-  const initialPortfolio = Math.max(
-    1,
-    (Number(plan.accounts.preTax) || 0) +
-      (Number(plan.accounts.roth) || 0) +
-      (Number(plan.accounts.brokerage) || 0) +
-      (Number(plan.accounts.cash) || 0) +
-      (Number(plan.accounts.hsa) || 0) +
-      (plan.accounts.customBuckets || []).reduce((s, b) => s + (b.spendable === false ? 0 : Number(b.balance) || 0), 0)
-  );
-
-  // Per-year real net cash flows from the un-guardrailed deterministic engine (positive = net deposit, negative = net withdrawal)
+  // Per-year real net cash flows from the un-guardrailed deterministic engine (exact pre-return spendable delta:
+  // captures working 401k/employer match/Roth/Brokerage/HSA contributions, home downsizing & rental sale proceeds, surplus reinvested, minus all withdrawals/RMDs/QCDs)
   const yearlyNetFlowsReal = flowSourceRows.map((r) => {
     const grossWd = r.wdPreTax + r.wdBrokerage + r.wdCash + r.wdRoth + r.wdHsa;
-    const netFlowNom = r.surplusReinvested - grossWd;
+    const netFlowNom = r.spendableNetFlowNom != null ? r.spendableNetFlowNom : (r.surplusReinvested - grossWd);
     const livingReal = ((r.essentialSpending || 0) + (r.discretionarySpending || 0)) / r.inflFactor;
     const essentialReal = (r.essentialSpending || 0) / r.inflFactor;
     const effTax = Math.min(0.38, Math.max(0.05, r.effectiveRate || 0.14));
@@ -214,34 +203,90 @@ export function runMonteCarlo(plan, options = {}) {
     if (survived) successes++;
   }
 
+  const heirRate = Number(plan.household?.heirMarginalRate) || 0.32;
+
   const bands = yearlyValuesReal.map((arr, y) => {
     const sorted = Array.from(arr).sort((a, b) => a - b);
-    const inflFactor = baseRows[y].inflFactor;
+    const br = baseRows[y];
+    const inflFactor = br.inflFactor;
+    const p10Real = Math.round(percentile(sorted, 10));
+    const p25Real = Math.round(percentile(sorted, 25));
+    const p50Real = Math.round(percentile(sorted, 50));
+    const p75Real = Math.round(percentile(sorted, 75));
+    const p90Real = Math.round(percentile(sorted, 90));
+    const nonSpendableReal = Math.round(((br.earmarked || 0) + (br.primaryEquity || 0) + (br.totalRentalEquity || 0)) / inflFactor);
+    // Apply year's Pre-Tax/HSA share for SECURE 2.0 after-tax heir valuation of P50 spendable
+    const baseEndSp = br.endSpendable || 0;
+    const taxableHeirShare = baseEndSp > 0 ? ((br.preTax || 0) + (br.hsa || 0)) / baseEndSp : 0;
+    const p50SpendAfterTax = Math.round(p50Real * (1 - taxableHeirShare * heirRate));
     return {
-      year: baseRows[y].year,
-      age: baseRows[y].age,
-      spouseAge: baseRows[y].spouseAge,
+      year: br.year,
+      age: br.age,
+      spouseAge: br.spouseAge,
       inflFactor,
-      p10Real: Math.round(percentile(sorted, 10)),
-      p25Real: Math.round(percentile(sorted, 25)),
-      p50Real: Math.round(percentile(sorted, 50)),
-      p75Real: Math.round(percentile(sorted, 75)),
-      p90Real: Math.round(percentile(sorted, 90)),
-      baseReal: Math.round(baseRows[y].endSpendable / inflFactor),
-      cumTaxPlusIrmaaReal: Math.round(baseRows[y].cumTaxPlusIrmaaReal || 0),
-      cumTaxPlusIrmaaNom: Math.round(baseRows[y].cumTaxPlusIrmaaNom || 0),
-      annualTaxPlusIrmaaReal: Math.round(baseRows[y].annualTaxPlusIrmaaReal || 0),
-      annualTaxPlusIrmaaNom: Math.round(baseRows[y].annualTaxPlusIrmaaNom || 0),
+      p10Real,
+      p25Real,
+      p50Real,
+      p75Real,
+      p90Real,
+      baseReal: Math.round(baseEndSp / inflFactor),
+      nonSpendableReal,
+      netWorthP50Real: p50Real + nonSpendableReal,
+      heirAfterTaxP50Real: p50SpendAfterTax + nonSpendableReal,
+      cumTaxPlusIrmaaReal: Math.round(br.cumTaxPlusIrmaaReal || 0),
+      cumTaxPlusIrmaaNom: Math.round(br.cumTaxPlusIrmaaNom || 0),
+      annualTaxPlusIrmaaReal: Math.round(br.annualTaxPlusIrmaaReal || 0),
+      annualTaxPlusIrmaaNom: Math.round(br.annualTaxPlusIrmaaNom || 0),
     };
   });
 
+  // Compute P50-aligned Heir After-Tax Legacy & itemized buckets so Median Ending Portfolio and Heir After-Tax Legacy reconcile to the exact dollar
   const lastBand = bands[bands.length - 1];
+  const sum = baseProj.summary;
+  const baseSpendEnd = Math.max(0, sum.endingPortfolioReal || 0);
+  const p50SpendEnd = Math.max(0, lastBand.p50Real || 0);
+  const rothShare = baseSpendEnd > 0 ? (sum.endingRothReal || 0) / baseSpendEnd : 1;
+  const brokCashShare = baseSpendEnd > 0 ? ((sum.endingBrokerageReal || 0) + (sum.endingCashReal || 0)) / baseSpendEnd : 0;
+  const preTaxShare = baseSpendEnd > 0 ? (sum.endingPreTaxReal || 0) / baseSpendEnd : 0;
+  const hsaShare = baseSpendEnd > 0 ? (sum.endingHsaReal || 0) / baseSpendEnd : 0;
+
+  const p50RothReal = Math.round(p50SpendEnd * rothShare);
+  const p50BrokCashReal = Math.round(p50SpendEnd * brokCashShare);
+  const p50PreTaxGrossReal = Math.round(p50SpendEnd * preTaxShare);
+  const p50HsaGrossReal = Math.round(p50SpendEnd * hsaShare);
+  const p50PreTaxAfterTaxReal = Math.round(p50PreTaxGrossReal * (1 - heirRate));
+  const p50PreTaxTaxPaidReal = p50PreTaxGrossReal - p50PreTaxAfterTaxReal;
+  const p50HsaAfterTaxReal = Math.round(p50HsaGrossReal * (1 - heirRate));
+  const p50HsaTaxPaidReal = p50HsaGrossReal - p50HsaAfterTaxReal;
+  const primaryEquityReal = sum.endingPrimaryEquityReal || 0;
+  const rentalEquityReal = sum.endingRentalEquityReal || 0;
+  const earmarkedReal = sum.endingEarmarkedReal || 0;
+
+  const p50TaxFreeOrSteppedUp = p50RothReal + p50BrokCashReal + primaryEquityReal + rentalEquityReal + earmarkedReal;
+  const medianHeirLegacyReal = p50TaxFreeOrSteppedUp + p50PreTaxAfterTaxReal + p50HsaAfterTaxReal;
+  const medianHeirTaxFreeSharePct =
+    medianHeirLegacyReal > 0 ? Math.round((p50TaxFreeOrSteppedUp / medianHeirLegacyReal) * 100) : 100;
+
   return {
     trials,
     successRate: Math.round((successes / trials) * 100),
     medianEndingReal: lastBand.p50Real,
     p10EndingReal: lastBand.p10Real,
     p90EndingReal: lastBand.p90Real,
+    medianHeirLegacyReal,
+    medianHeirTaxFreeSharePct,
+    medianHeirBuckets: {
+      rothReal: p50RothReal,
+      brokCashReal: p50BrokCashReal,
+      preTaxAfterTaxReal: p50PreTaxAfterTaxReal,
+      preTaxTaxPaidReal: p50PreTaxTaxPaidReal,
+      hsaAfterTaxReal: p50HsaAfterTaxReal,
+      hsaTaxPaidReal: p50HsaTaxPaidReal,
+      primaryEquityReal,
+      rentalEquityReal,
+      earmarkedReal,
+      totalNonSpendableReal: primaryEquityReal + rentalEquityReal + earmarkedReal,
+    },
     bands,
     base: baseProj,
     startSpendable: Math.round(startSpendable),

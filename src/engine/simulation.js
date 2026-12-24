@@ -887,6 +887,10 @@ export function runProjection(plan, options = {}) {
       }
     }
 
+    // Exact net spendable cash flow before market return (captures working contribs, match, real estate proceeds, surplus, minus all withdrawals/RMDs/QCDs)
+    const preReturnSpendable = preTax + roth + brokerage + cash + hsa;
+    const spendableNetFlowNom = preReturnSpendable - startPortfolio;
+
     // 10. Compound investment buckets for the year
     const rothHsaRet = Math.min(eqRet, blendedRet + 0.004);
     const brokTaxDrag = Math.max(0, mix.bond * 0.008 + mix.equity * 0.003);
@@ -931,6 +935,7 @@ export function runProjection(plan, options = {}) {
       state: activeState,
       isRetired,
       startSpendable: startPortfolio,
+      spendableNetFlowNom,
       // Income sources (nominal)
       salaries,
       primarySalary: pSalary,

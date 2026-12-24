@@ -13,21 +13,29 @@ export function renderFanChart(bands, retireAge, dollarMode = 'today', opts = {}
   const spouseName = (opts.spouseName || '').trim();
   const hasSpouseRetire = opts.spouseRetireAge != null && Number.isFinite(Number(opts.spouseRetireAge));
   const spouseRetireAge = hasSpouseRetire ? Number(opts.spouseRetireAge) : null;
+  const showNetWorth = Boolean(opts.showNetWorth);
 
-  const pts = bands.map((b) => ({
-    age: b.age,
-    spouseAge: b.spouseAge ?? null,
-    year: b.year,
-    p10: displayAmount(b.p10Real, b.inflFactor, dollarMode),
-    p25: displayAmount(b.p25Real, b.inflFactor, dollarMode),
-    p50: displayAmount(b.p50Real, b.inflFactor, dollarMode),
-    p75: displayAmount(b.p75Real, b.inflFactor, dollarMode),
-    p90: displayAmount(b.p90Real, b.inflFactor, dollarMode),
-    cumTax: dollarMode === 'today' ? (b.cumTaxPlusIrmaaReal || 0) : (b.cumTaxPlusIrmaaNom || 0),
-    annTax: dollarMode === 'today' ? (b.annualTaxPlusIrmaaReal || 0) : (b.annualTaxPlusIrmaaNom || 0),
-  }));
+  const pts = bands.map((b) => {
+    const p50 = displayAmount(b.p50Real, b.inflFactor, dollarMode);
+    const nonSpend = displayAmount(b.nonSpendableReal || 0, b.inflFactor, dollarMode);
+    const heirLeg = displayAmount(b.heirAfterTaxP50Real ?? (b.p50Real + (b.nonSpendableReal || 0)), b.inflFactor, dollarMode);
+    return {
+      age: b.age,
+      spouseAge: b.spouseAge ?? null,
+      year: b.year,
+      p10: displayAmount(b.p10Real, b.inflFactor, dollarMode),
+      p25: displayAmount(b.p25Real, b.inflFactor, dollarMode),
+      p50,
+      p75: displayAmount(b.p75Real, b.inflFactor, dollarMode),
+      p90: displayAmount(b.p90Real, b.inflFactor, dollarMode),
+      nonSpend,
+      heirLeg,
+      cumTax: dollarMode === 'today' ? (b.cumTaxPlusIrmaaReal || 0) : (b.cumTaxPlusIrmaaNom || 0),
+      annTax: dollarMode === 'today' ? (b.annualTaxPlusIrmaaReal || 0) : (b.annualTaxPlusIrmaaNom || 0),
+    };
+  });
 
-  const maxY = Math.max(100000, ...pts.map((p) => Math.max(p.p90, p.cumTax))) * 1.08;
+  const maxY = Math.max(100000, ...pts.map((p) => Math.max(p.p90, p.cumTax, showNetWorth ? p.heirLeg : 0))) * 1.08;
   const xAt = (i) => pad.left + (i / (pts.length - 1)) * plotW;
   const yAt = (v) => pad.top + plotH - (Math.max(0, v) / maxY) * plotH;
 
@@ -118,8 +126,13 @@ export function renderFanChart(bands, retireAge, dollarMode = 'today', opts = {}
         p.spouseAge != null && primaryName && spouseName
           ? `${primaryName} ${p.age} / ${spouseName} ${p.spouseAge} (${p.year})`
           : `Age ${p.age} (${p.year})`;
-      const tip = `${ageHdr}|P90 Optimistic: ${fmtMoney(p.p90)}|P50 Median: ${fmtMoney(p.p50)}|P10 Stress Floor: ${fmtMoney(p.p10)}|Cumulative Taxes + IRMAA: ${fmtMoney(p.cumTax)}|Year Tax + IRMAA: ${fmtMoney(p.annTax)}`;
-      const dots = `${yAt(p.p50).toFixed(1)},${yAt(p.p10).toFixed(1)},${yAt(p.cumTax).toFixed(1)}`;
+      const legacyTip = showNetWorth
+        ? `|Heir After-Tax Legacy (P50): ${fmtMoney(p.heirLeg)}|Real Estate & Earmarked: ${fmtMoney(p.nonSpend)}`
+        : '';
+      const tip = `${ageHdr}|P90 Optimistic (Spendable): ${fmtMoney(p.p90)}|P50 Median (Spendable): ${fmtMoney(p.p50)}|P10 Stress Floor: ${fmtMoney(p.p10)}${legacyTip}|Cumulative Taxes + IRMAA: ${fmtMoney(p.cumTax)}|Year Tax + IRMAA: ${fmtMoney(p.annTax)}`;
+      const dots = showNetWorth
+        ? `${yAt(p.p50).toFixed(1)},${yAt(p.p10).toFixed(1)},${yAt(p.cumTax).toFixed(1)},${yAt(p.heirLeg).toFixed(1)}`
+        : `${yAt(p.p50).toFixed(1)},${yAt(p.p10).toFixed(1)},${yAt(p.cumTax).toFixed(1)}`;
       return `<rect x="${(xPos - hitW / 2).toFixed(1)}" y="${pad.top}" width="${Math.max(6, hitW).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair" data-x="${xPos.toFixed(1)}" data-dots="${dots}" data-tip="${esc(tip)}" />`;
     })
     .join('');
@@ -132,6 +145,7 @@ export function renderFanChart(bands, retireAge, dollarMode = 'today', opts = {}
         <path d="${areaPath('p75', 'p25')}" fill="var(--accent)" fill-opacity="0.18" />
         <path d="${linePath('p10')}" fill="none" stroke="var(--amber)" stroke-width="1.6" stroke-dasharray="4,3" />
         <path d="${linePath('p50')}" fill="none" stroke="var(--accent)" stroke-width="2.8" />
+        ${showNetWorth ? `<path d="${linePath('heirLeg')}" fill="none" stroke="var(--purple)" stroke-width="2.6" stroke-dasharray="6,3" />` : ''}
         <path d="${linePath('cumTax')}" fill="none" stroke="var(--red)" stroke-width="2.2" />
         ${retMarker}
         ${spouseRetMarker}
@@ -140,6 +154,7 @@ export function renderFanChart(bands, retireAge, dollarMode = 'today', opts = {}
           <circle class="hover-dot" cx="0" cy="0" r="4.4" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.6" />
           <circle class="hover-dot" cx="0" cy="0" r="4.0" fill="var(--amber)" stroke="var(--surface)" stroke-width="1.6" />
           <circle class="hover-dot" cx="0" cy="0" r="4.2" fill="var(--red)" stroke="var(--surface)" stroke-width="1.6" />
+          ${showNetWorth ? `<circle class="hover-dot" cx="0" cy="0" r="4.6" fill="var(--purple)" stroke="var(--surface)" stroke-width="1.6" />` : ''}
         </g>
         ${xLabels}
         <text x="${(pad.left + plotW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="10.5" fill="var(--muted)" opacity="0.85">${esc(fanAxisCaption)}</text>
@@ -147,10 +162,11 @@ export function renderFanChart(bands, retireAge, dollarMode = 'today', opts = {}
       </svg>
     </div>
     <div class="chart-legend">
-      <span class="legend-item"><span class="legend-swatch" style="background:var(--accent)"></span>Median (P50)</span>
+      <span class="legend-item"><span class="legend-swatch" style="background:var(--accent)"></span>Spendable Median (P50)</span>
       <span class="legend-item"><span class="legend-swatch" style="background:var(--accent);opacity:0.35"></span>P25–P75 Core Band</span>
       <span class="legend-item"><span class="legend-swatch" style="background:var(--accent);opacity:0.15"></span>P10–P90 Range</span>
       <span class="legend-item"><span class="legend-swatch" style="background:var(--amber)"></span>P10 Stress Floor</span>
+      ${showNetWorth ? `<span class="legend-item"><span class="legend-swatch" style="background:var(--purple)"></span>Heir After-Tax Legacy (P50 + Real Estate)</span>` : ''}
       <span class="legend-item"><span class="legend-swatch" style="background:var(--red)"></span>Cumulative Taxes + IRMAA</span>
       ${hasSpouseRetire ? `<span class="legend-item"><span class="legend-swatch" style="background:var(--blue)"></span>${esc(spouseName || 'Spouse')} Retire</span>` : ''}
     </div>

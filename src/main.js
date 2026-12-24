@@ -445,6 +445,7 @@ function applyReadOnlyUiLock(root, isReadOnly) {
       el.hasAttribute('data-demo-subtab') ||
       el.hasAttribute('data-select-goal') ||
       el.hasAttribute('data-jump-view') ||
+      el.hasAttribute('data-fan-mode') ||
       el.classList.contains('watch-demo-btn')
     ) {
       return;

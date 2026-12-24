@@ -71,6 +71,7 @@ export class MeridianStore {
     this.activePlanTab = 'household';
     this.activeDemoTab = 'goals';
     this.selectedGoalKey = 'goal_heir_legacy';
+    this.fanChartMode = 'spendable';
     this.demoBannerDismissed = false;
     this.saveState = 'synced'; // 'synced' | 'unsaved' | 'saving' | 'recovered' | 'error'
     this.saveError = null;

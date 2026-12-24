@@ -156,7 +156,7 @@ const HELP_CATALOG = {
       `heirAfterTax · ${Math.round((ctx.plan?.household?.heirMarginalRate || 0.32) * 100)}% heir rate · simulation.js`,
     demoKey: 'roth',
     status(ctx) {
-      const pct = ctx.mc?.base?.summary?.heirTaxFreeSharePct ?? 0;
+      const pct = ctx.mc?.medianHeirTaxFreeSharePct ?? ctx.mc?.base?.summary?.heirTaxFreeSharePct ?? 0;
       if (pct >= 75) return { level: 'green', label: `${pct}% Tax-Free`, why: 'Most of your estate transfers tax-free or with stepped-up cost basis.' };
       if (pct >= 50) return { level: 'amber', label: `${pct}% Tax-Free`, why: 'Meaningful Pre-Tax IRA balance remains — Roth conversions can boost heir wealth.' };
       return { level: 'red', label: `${pct}% Tax-Free`, why: 'Heavy Pre-Tax IRA share exposes heirs to large SECURE 2.0 taxes.' };
@@ -168,40 +168,42 @@ const HELP_CATALOG = {
       const dm = ctx.dollarMode || 'today';
       const inflEnd = sum.finalInflFactor || 1;
       const ratePct = sum.heirTaxRatePct ?? Math.round((ctx.plan?.household?.heirMarginalRate || 0.32) * 100);
-      const roth = hhAmt(sum.endingRothReal, inflEnd, dm);
-      const brokCash = hhAmt((sum.endingBrokerageReal || 0) + (sum.endingCashReal || 0), inflEnd, dm);
-      const preTaxGross = hhAmt(sum.endingPreTaxReal, inflEnd, dm);
-      const preTaxNet = hhAmt(sum.heirPreTaxAfterTaxReal, inflEnd, dm);
-      const preTaxTax = hhAmt(sum.heirPreTaxTaxPaidReal, inflEnd, dm);
-      const hsaGross = hhAmt(sum.endingHsaReal, inflEnd, dm);
-      const hsaNet = hhAmt(sum.heirHsaAfterTaxReal, inflEnd, dm);
-      const earmarked = hhAmt(sum.endingEarmarkedReal, inflEnd, dm);
-      const primEq = hhAmt(sum.endingPrimaryEquityReal, inflEnd, dm);
-      const rentEq = hhAmt(sum.endingRentalEquityReal, inflEnd, dm);
-      const totalHeir = hhAmt(sum.heirAfterTaxReal, inflEnd, dm);
-      const baseSpend = hhAmt(sum.endingPortfolioReal, inflEnd, dm);
-      const nonSpend = primEq + rentEq + earmarked;
+      const b = mc.medianHeirBuckets;
+      const roth = hhAmt(b ? b.rothReal : sum.endingRothReal, inflEnd, dm);
+      const brokCash = hhAmt(b ? b.brokCashReal : ((sum.endingBrokerageReal || 0) + (sum.endingCashReal || 0)), inflEnd, dm);
+      const preTaxNet = hhAmt(b ? b.preTaxAfterTaxReal : sum.heirPreTaxAfterTaxReal, inflEnd, dm);
+      const preTaxTax = hhAmt(b ? b.preTaxTaxPaidReal : sum.heirPreTaxTaxPaidReal, inflEnd, dm);
+      const preTaxGross = preTaxNet + preTaxTax;
+      const hsaNet = hhAmt(b ? b.hsaAfterTaxReal : sum.heirHsaAfterTaxReal, inflEnd, dm);
+      const hsaTax = hhAmt(b ? b.hsaTaxPaidReal : sum.heirHsaTaxPaidReal, inflEnd, dm);
+      const hsaGross = hsaNet + hsaTax;
+      const earmarked = hhAmt(b ? b.earmarkedReal : sum.endingEarmarkedReal, inflEnd, dm);
+      const primEq = hhAmt(b ? b.primaryEquityReal : sum.endingPrimaryEquityReal, inflEnd, dm);
+      const rentEq = hhAmt(b ? b.rentalEquityReal : sum.endingRentalEquityReal, inflEnd, dm);
+      const totalHeir = hhAmt(mc.medianHeirLegacyReal ?? sum.heirAfterTaxReal, inflEnd, dm);
       const mcP50 = hhAmt(mc.medianEndingReal, inflEnd, dm);
+      const nonSpend = primEq + rentEq + earmarked;
+      const detHeir = hhAmt(sum.heirAfterTaxReal, inflEnd, dm);
       const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal;
       const lifeIrmaa = dm === 'today' ? sum.lifetimeIrmaaReal : sum.lifetimeIrmaaNominal;
 
       const rows = [
-        { label: 'Roth IRA (100% federal tax-free)', value: fmtCompact(roth) },
-        { label: 'Brokerage & Cash (stepped-up basis)', value: fmtCompact(brokCash) },
+        { label: 'Roth IRA — Spendable (100% federal tax-free)', value: fmtCompact(roth) },
+        { label: 'Brokerage & Cash — Spendable (stepped-up)', value: fmtCompact(brokCash) },
       ];
       if (preTaxGross > 0) {
         rows.push({
-          label: `Pre-Tax IRA (net of ${ratePct}% heir tax: −${fmtCompact(preTaxTax)})`,
+          label: `Pre-Tax IRA — Spendable (net of ${ratePct}% heir tax: −${fmtCompact(preTaxTax)})`,
           value: fmtCompact(preTaxNet),
         });
       } else {
         rows.push({ label: `Pre-Tax IRA (drained · $0 heir tax @ ${ratePct}%)`, value: '$0', cls: 'sub' });
       }
       if (hsaGross > 0) {
-        rows.push({ label: `HSA (net of ${ratePct}% heir tax)`, value: fmtCompact(hsaNet) });
+        rows.push({ label: `HSA — Spendable (net of ${ratePct}% heir tax)`, value: fmtCompact(hsaNet) });
       }
       if (earmarked > 0) {
-        rows.push({ label: 'Earmarked / 529 Accounts', value: fmtCompact(earmarked) });
+        rows.push({ label: 'Earmarked / 529 Accounts (non-spendable)', value: fmtCompact(earmarked) });
       }
       if (primEq > 0) {
         rows.push({ label: 'Primary Home Equity (stepped-up basis)', value: fmtCompact(primEq) });
@@ -209,22 +211,22 @@ const HELP_CATALOG = {
       if (rentEq > 0) {
         rows.push({ label: 'Rental Properties Equity (stepped-up basis)', value: fmtCompact(rentEq) });
       }
-      rows.push({ label: `Heir After-Tax Legacy (Age ${sum.finalAge})`, value: fmtCompact(totalHeir), cls: 'total' });
+      rows.push({ label: `Heir After-Tax Legacy (P50 · Age ${sum.finalAge})`, value: fmtCompact(totalHeir), cls: 'total' });
 
       return {
-        tag: `Age ${sum.finalAge} (${sum.finalYear}) · ${dm === 'today' ? "Today's $" : 'Future $'}`,
+        tag: `P50 Median · Age ${sum.finalAge} (${sum.finalYear}) · ${dm === 'today' ? "Today's $" : 'Future $'}`,
         rows,
         notes: [
+          {
+            text: `✓ Reconciles directly to your ${fmtCompact(mcP50)} Median Ending Portfolio (Spendable) + ${fmtCompact(nonSpend)} Real Estate/Earmarked${preTaxTax + hsaTax > 0 ? ` − ${fmtCompact(preTaxTax + hsaTax)} heir tax` : ''}.`,
+            ok: true,
+          },
           {
             text: `✓ Fully after paying ${fmtCompact(lifeTax)} in lifetime taxes + IRMAA (incl. ${fmtCompact(lifeIrmaa)} IRMAA) during retirement.`,
             ok: true,
           },
           {
-            text: `ℹ Computed on the deterministic base path (${fmtCompact(baseSpend)} spendable + ${fmtCompact(nonSpend)} real estate/earmarked), vs. ${fmtCompact(mcP50)} Monte Carlo P50 spendable median.`,
-            ok: false,
-          },
-          {
-            text: 'ℹ 100% tax-free / stepped-up means $0 heir income or capital-gains tax on inherited balances; excludes federal estate tax (above exemption) & property sale commissions.',
+            text: `ℹ Smooth-return deterministic base legacy (without volatility drag): ${fmtCompact(detHeir)}. Toggle "+ Heir Legacy & Real Estate" on the chart to view this curve.`,
             ok: false,
           },
         ],

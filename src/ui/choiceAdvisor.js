@@ -41,7 +41,7 @@ export function captureAdvisorSnapshot(store) {
         ? sum.lifetimeTaxPlusIrmaaReal
         : (sum.lifetimeTaxPlusIrmaaNominal ?? displayAmount(sum.lifetimeTaxPlusIrmaaReal, inflEnd * 0.65, dm)),
     irmaaYears: sum.irmaaYears ?? 0,
-    heirLeg: displayAmount(sum.heirAfterTaxReal, inflEnd, dm),
+    heirLeg: displayAmount(mc.medianHeirLegacyReal ?? sum.heirAfterTaxReal, inflEnd, dm),
     heirTaxFreePct: sum.heirTaxFreeSharePct ?? 0,
   };
 }

@@ -59,7 +59,7 @@ export function renderSnapshotBody(container, store) {
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Heir After-Tax Legacy</div>
-        <div class="kpi-value good">${esc(fmtCompact(displayAmount(sum.heirAfterTaxReal, inflEnd, dm)))}</div>
+        <div class="kpi-value good">${esc(fmtCompact(displayAmount(mc.medianHeirLegacyReal ?? sum.heirAfterTaxReal, inflEnd, dm)))}</div>
         <div class="kpi-sub">${sum.heirTaxFreeSharePct}% tax-free (SECURE 2.0)</div>
       </div>
     </div>
