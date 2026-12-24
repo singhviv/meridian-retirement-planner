@@ -13,7 +13,7 @@ import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor } from './ui/choice
 import { esc, downloadTextFile } from './ui/format.js';
 import { computeMilestones } from './engine/milestones.js';
 import { createDemoPlan, CURRENT_SCHEMA_VERSION } from './data/defaults.js';
-import { PUBLIC_DEMO_LIST, getDemoVideoForView } from './data/demoVideos.js';
+import { PAGE_DEMO_LIST, GOAL_DEMO_LIST, ALL_DEMOS, getDemoVideoByKey, getDemoVideoForView } from './data/demoVideos.js';
 import { renderOverviewView } from './ui/views/overviewView.js';
 import { renderPlanView } from './ui/views/planView.js';
 import { renderCashFlowView } from './ui/views/cashFlowView.js';
@@ -22,6 +22,7 @@ import { renderWithdrawalsView } from './ui/views/withdrawalsView.js';
 import { renderMedicareLtcView } from './ui/views/medicareLtcView.js';
 import { renderAlertsView } from './ui/views/alertsView.js';
 import { renderScenariosView } from './ui/views/scenariosView.js';
+import { renderGoalsDemosView } from './ui/views/goalsDemosView.js';
 import { renderSnapshotBody } from './ui/views/snapshotView.js';
 
 const { redirected, standaloneUrl } = normalizeLocalhostOrReturnUrl();
@@ -266,13 +267,15 @@ function bootstrap() {
     }
   });
 
-  // Built-in Narrated Demo Video Player Modal (handles all Watch Demo buttons & Hover Help demo links)
+  // Built-in Narrated Laser-Pointer Demo Video Player Modal (handles all 8 Page Tutorials & 8 Goal Demos)
   const demoModal = document.getElementById('demo-video-modal');
   const demoVideoEl = document.getElementById('demo-video-player');
   const demoTitleEl = document.getElementById('demo-video-title');
   const demoSubEl = document.getElementById('demo-video-sub');
   const demoRawLink = document.getElementById('demo-video-open-raw');
   const demoChapBar = document.getElementById('demo-chapter-bar');
+  const demoTabsBar = document.getElementById('demo-modal-tabs');
+  let activeModalDemo = PAGE_DEMO_LIST[0];
 
   const stopDemoVideo = () => {
     if (demoVideoEl) {
@@ -280,27 +283,36 @@ function bootstrap() {
     }
   };
 
-  const openDemoByUrl = (href) => {
-    if (!demoModal || !demoVideoEl) return;
-    const matched =
-      PUBLIC_DEMO_LIST.find((d) => href && (href.endsWith(d.url.replace('./', '')) || href === d.url)) ||
-      getDemoVideoForView(store.activeView, store.activePlanTab);
+  const renderDemoChapters = (kind, activeKey) => {
+    if (demoTabsBar) {
+      demoTabsBar.querySelectorAll('[data-demo-kind]').forEach((tab) => {
+        tab.classList.toggle('active', tab.getAttribute('data-demo-kind') === kind);
+      });
+    }
+    if (!demoChapBar) return;
+    const list = kind === 'goal' ? GOAL_DEMO_LIST : PAGE_DEMO_LIST;
+    demoChapBar.innerHTML = list
+      .map(
+        (d) =>
+          `<button type="button" class="demo-chap-btn ${d.key === activeKey ? 'active' : ''}" data-demo-key="${d.key}">${esc(d.short)}</button>`
+      )
+      .join('');
+    demoChapBar.querySelectorAll('[data-demo-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const picked = getDemoVideoByKey(btn.getAttribute('data-demo-key'));
+        if (picked) openDemoByItem(picked);
+      });
+    });
+  };
 
+  const openDemoByItem = (matched) => {
+    if (!demoModal || !demoVideoEl || !matched) return;
+    activeModalDemo = matched;
     if (demoTitleEl) demoTitleEl.textContent = matched.title;
     if (demoSubEl) demoSubEl.textContent = matched.subtitle || '';
     if (demoRawLink) demoRawLink.href = matched.url;
 
-    if (demoChapBar) {
-      demoChapBar.innerHTML = PUBLIC_DEMO_LIST.map(
-        (d) => `<button type="button" class="demo-chap-btn ${d.key === matched.key ? 'active' : ''}" data-demo-key="${d.key}">${esc(d.short)}</button>`
-      ).join('');
-      demoChapBar.querySelectorAll('[data-demo-key]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const picked = PUBLIC_DEMO_LIST.find((x) => x.key === btn.getAttribute('data-demo-key'));
-          if (picked) openDemoByUrl(picked.url);
-        });
-      });
-    }
+    renderDemoChapters(matched.kind === 'goal' ? 'goal' : 'page', matched.key);
 
     if (demoVideoEl.getAttribute('data-src') !== matched.url) {
       demoVideoEl.setAttribute('data-src', matched.url);
@@ -313,13 +325,29 @@ function bootstrap() {
     demoVideoEl.play().catch(() => {});
   };
 
+  const openDemoByUrlOrKey = (href, key) => {
+    const matched =
+      (key && ALL_DEMOS.find((d) => d.key === key)) ||
+      ALL_DEMOS.find((d) => href && (href.endsWith(d.url.replace('./', '')) || href === d.url)) ||
+      getDemoVideoForView(store.activeView, store.activePlanTab);
+    openDemoByItem(matched);
+  };
+
+  demoTabsBar?.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-demo-kind]');
+    if (!tab) return;
+    const kind = tab.getAttribute('data-demo-kind');
+    renderDemoChapters(kind, activeModalDemo?.key);
+  });
+
   document.addEventListener('click', (e) => {
     const link = e.target.closest('a.watch-demo-btn, a.hh-demo-btn');
     if (!link) return;
     const href = link.getAttribute('href') || '';
-    if (href.includes('demos/') || href === '' || href.endsWith('.mp4')) {
+    const key = link.getAttribute('data-demo-key') || '';
+    if (key || href.includes('demos/') || href === '' || href.endsWith('.mp4')) {
       e.preventDefault();
-      openDemoByUrl(href);
+      openDemoByUrlOrKey(href, key);
     }
   });
 
@@ -397,6 +425,7 @@ function applyReadOnlyUiLock(root, isReadOnly) {
   const allowedReadControls = new Set([
     'cf-age-slider',
     'cf-person-filter',
+    'goal-demo-select',
     'btn-export-csv',
     'btn-export-ics',
     'ov-go-plan',
@@ -413,6 +442,9 @@ function applyReadOnlyUiLock(root, isReadOnly) {
       el.hasAttribute('data-alert-cat') ||
       el.hasAttribute('data-open-sc') ||
       el.hasAttribute('data-pick-age') ||
+      el.hasAttribute('data-demo-subtab') ||
+      el.hasAttribute('data-select-goal') ||
+      el.hasAttribute('data-jump-view') ||
       el.classList.contains('watch-demo-btn')
     ) {
       return;
@@ -515,6 +547,7 @@ function renderApp(store) {
   else if (store.activeView === 'medicare') renderMedicareLtcView(root, store);
   else if (store.activeView === 'alerts') renderAlertsView(root, store);
   else if (store.activeView === 'scenarios') renderScenariosView(root, store);
+  else if (store.activeView === 'demos') renderGoalsDemosView(root, store);
 
   applyReadOnlyUiLock(root, store.isReadOnly);
 }

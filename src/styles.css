@@ -1597,6 +1597,18 @@ body.hover-help-on .hh-hovered {
   color: var(--accent);
 }
 
+.btn-primary.watch-demo-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-primary.watch-demo-btn:hover {
+  background: #0f4c38;
+  border-color: #0f4c38;
+  color: #ffffff;
+}
+
 /* Mobile Tab Bar */
 .mobile-tabbar {
   display: none;
@@ -2452,9 +2464,38 @@ body.hover-help-on .hh-hovered {
   }
 }
 
-/* Built-in Narrated Demo Video Player Modal */
+/* Built-in Narrated Laser-Pointer Demo Video Player Modal */
 .demo-modal-card {
-  max-width: 980px;
+  max-width: 1000px;
+}
+
+.demo-modal-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.demo-kind-tab {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle, var(--surface));
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.demo-kind-tab:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.demo-kind-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .demo-chapter-bar {
@@ -2502,6 +2543,207 @@ body.hover-help-on .hh-hovered {
   display: block;
   object-fit: contain;
   background: #0b141a;
+}
+
+/* Guided Goals & Laser-Pointer Demos Workspace */
+.goal-selector-card {
+  margin-bottom: 20px;
+  border-top: 3px solid var(--accent);
+}
+
+.goal-selector-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.goal-selector-picker {
+  flex: 1 1 360px;
+  min-width: 260px;
+}
+
+.goal-select-input {
+  width: 100%;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 10px 12px;
+}
+
+.goal-selector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.goal-spotlight-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.goal-part-box {
+  background: var(--bg-subtle, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+
+.goal-part-steps {
+  border-left: 3px solid var(--accent);
+}
+
+.goal-part-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.goal-part-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0 0 8px 0;
+  color: var(--text);
+}
+
+.goal-steps-heading {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 10px 0;
+  color: var(--text);
+}
+
+.goal-part-summary {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  margin: 0 0 10px 0;
+}
+
+.goal-bullet-list,
+.goal-step-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.goal-part-cta-note {
+  margin-top: 12px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.section-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 12px 0;
+}
+
+.goal-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.goal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.goal-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+  transform: translateY(-1px);
+}
+
+.goal-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.page-demo-card {
+  cursor: default;
+}
+
+.goal-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.goal-duration-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.goal-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.goal-card-sub {
+  font-size: 12.8px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  margin: 0;
+  flex: 1;
+}
+
+.page-demo-highlights {
+  margin: 2px 0 4px 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.goal-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (max-width: 960px) {
+  .goal-spotlight-grid,
+  .goal-cards-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Print Styles for 1-Page Executive Snapshot */

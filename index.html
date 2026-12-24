@@ -124,7 +124,11 @@
         <button class="nav-item" data-view="scenarios" data-help="nav-scenarios" type="button">
           <span class="nav-icon">⊞</span><span>Scenarios</span><span class="hh-q" aria-hidden="true">?</span>
         </button>
-        
+
+        <div class="nav-group-label">LEARN &amp; GUIDED GOALS</div>
+        <button class="nav-item" data-view="demos" data-help="nav-demos" type="button">
+          <span class="nav-icon">🎯</span><span>Guided Demos</span><span class="hh-q" aria-hidden="true">?</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -222,6 +226,7 @@
         <button class="btn btn-secondary" data-mobile-view="medicare" type="button">✚ Medicare &amp; LTC</button>
         <button class="btn btn-secondary" data-mobile-view="alerts" type="button">◷ Alerts &amp; Dates</button>
         <button class="btn btn-secondary" data-mobile-view="scenarios" type="button">⊞ Scenarios</button>
+        <button class="btn btn-secondary" data-mobile-view="demos" type="button">🎯 Guided Demos</button>
         
         <button class="btn btn-secondary" id="mobile-toggle-help" type="button">💡 Toggle Hover Help</button>
         <button class="btn btn-secondary" id="mobile-snapshot" type="button">⎙ 1-Page Snapshot</button>
@@ -279,18 +284,22 @@
     </div>
   </div>
 
-  <!-- Built-in Narrated Demo Video Player Modal -->
+  <!-- Built-in Narrated Laser-Pointer Demo Video Player Modal -->
   <div id="demo-video-modal" class="modal-backdrop" hidden>
     <div class="modal-card modal-xl demo-modal-card">
       <div class="modal-header">
         <div>
-          <h2 class="serif-title" id="demo-video-title">Narrated Feature Walkthrough</h2>
-          <p class="muted-sm" id="demo-video-sub">1080p HD walkthrough recorded on the Alex &amp; Maya sample household.</p>
+          <h2 class="serif-title" id="demo-video-title">Narrated Laser-Pointer Walkthrough</h2>
+          <p class="muted-sm" id="demo-video-sub">1080p HD walkthrough with live laser-pointer highlighting.</p>
         </div>
         <div class="modal-header-actions">
           <a id="demo-video-open-raw" class="btn btn-sm btn-secondary" href="./demos/overview.mp4" target="_blank" rel="noopener noreferrer">Open MP4 ↗</a>
           <button type="button" class="btn btn-sm btn-secondary" data-close-modal="demo-video-modal">Close</button>
         </div>
+      </div>
+      <div class="demo-modal-tabs" id="demo-modal-tabs">
+        <button type="button" class="demo-kind-tab active" data-demo-kind="page">🧭 Page Tutorials (8)</button>
+        <button type="button" class="demo-kind-tab" data-demo-kind="goal">🎯 Goal Demos (8)</button>
       </div>
       <div class="demo-chapter-bar" id="demo-chapter-bar"></div>
       <div class="demo-player-wrap">

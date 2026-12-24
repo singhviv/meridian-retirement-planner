@@ -69,6 +69,8 @@ export class MeridianStore {
     this.hoverHelp = false;
     this.activeView = 'overview';
     this.activePlanTab = 'household';
+    this.activeDemoTab = 'goals';
+    this.selectedGoalKey = 'goal_heir_legacy';
     this.demoBannerDismissed = false;
     this.saveState = 'synced'; // 'synced' | 'unsaved' | 'saving' | 'recovered' | 'error'
     this.saveError = null;
@@ -235,7 +237,7 @@ export class MeridianStore {
     if (!saved) return;
     const validViews = new Set([
       'overview', 'plan', 'cashflow', 'roth', 'withdrawals',
-      'medicare', 'alerts', 'scenarios', 'accounts',
+      'medicare', 'alerts', 'scenarios', 'demos', 'accounts',
     ]);
     const validTabs = new Set(['household', 'income', 'expenses', 'accounts', 'realestate']);
     if (saved.activeView && validViews.has(saved.activeView)) {
@@ -589,6 +591,14 @@ export class MeridianStore {
     this._mcCache.clear();
 
     // Layer A: synchronous crash/refresh write-ahead draft on EVERY mutation & keystroke
+    if (!this.user) {
+      this._saveLocalPublicScenarios();
+      this.saveState = 'synced';
+      this.lastSavedAt = sc.updatedAt;
+      if (options.silent) this._emitSaveStatus();
+      else this.emit();
+      return;
+    }
     this._persistDraftLocally(sc);
 
     if (options.silent) {
@@ -693,14 +703,19 @@ export class MeridianStore {
     }
   }
 
+  _saveLocalPublicScenarios() {
+    if (this.user) return;
+    writeJsonStorage('meridian_public_scenarios_v1', this.scenarios);
+  }
+
   async createScenario(name, planObj, isDemo = false) {
-    if (!this.user || !this.canEdit) return null;
+    if (!this.canEdit) return null;
     const id = `plan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const now = new Date().toISOString();
     const sc = {
       id,
-      ownerId: this.user.uid,
-      ownerEmail: this.user.email.trim().toLowerCase(),
+      ownerId: this.user?.uid || 'local',
+      ownerEmail: (this.user?.email || 'local@meridian.app').trim().toLowerCase(),
       name: String(name || 'New Scenario').slice(0, 120),
       isDemo: Boolean(isDemo),
       plan: migratePlanSchema(planObj),
@@ -710,6 +725,13 @@ export class MeridianStore {
     this.scenarios.push(sc);
     this.activePlanId = id;
     this._saveNavState();
+    if (!this.user) {
+      this._saveLocalPublicScenarios();
+      this.saveState = 'synced';
+      this.lastSavedAt = now;
+      this.emit();
+      return sc;
+    }
     this._persistDraftLocally(sc, true);
     this.saveState = 'saving';
     this.emit();
@@ -728,6 +750,13 @@ export class MeridianStore {
     if (!sc || !newName?.trim()) return;
     sc.name = newName.trim().slice(0, 120);
     sc.updatedAt = new Date().toISOString();
+    if (!this.user) {
+      this._saveLocalPublicScenarios();
+      this.saveState = 'synced';
+      this.lastSavedAt = sc.updatedAt;
+      this.emit();
+      return;
+    }
     this._persistDraftLocally(sc);
     this.saveState = 'saving';
     this.emit();
@@ -739,13 +768,18 @@ export class MeridianStore {
   }
 
   async deleteScenario(planId) {
-    if (!this.user || !this.canEdit || this.scenarios.length <= 1) return;
+    if (!this.canEdit || this.scenarios.length <= 1) return;
     this._pendingPlanIds.delete(planId);
     this._clearLocalDraft(planId);
     this.scenarios = this.scenarios.filter((s) => s.id !== planId);
     if (this.activePlanId === planId) {
       this.activePlanId = this.scenarios[0]?.id || null;
       this._saveNavState();
+    }
+    if (!this.user) {
+      this._saveLocalPublicScenarios();
+      this.emit();
+      return;
     }
     this.emit();
     try {
@@ -765,6 +799,13 @@ export class MeridianStore {
     sc.name = 'My Retirement Plan';
     sc.updatedAt = new Date().toISOString();
     this._mcCache.clear();
+    if (!this.user) {
+      this._saveLocalPublicScenarios();
+      this.saveState = 'synced';
+      this.lastSavedAt = sc.updatedAt;
+      this.emit();
+      return;
+    }
     this._persistDraftLocally(sc);
     this.saveState = 'saving';
     this.emit();
