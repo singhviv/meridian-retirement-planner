@@ -1,5 +1,12 @@
 import { esc, fmtMoney, fmtCompact } from '../format.js';
-import { getTablesMeta, BASE_YEAR, LATEST_TAX_YEAR } from '../../data/taxTables2026.js';
+import {
+  getTablesMeta,
+  getActiveBaseYear,
+  getLatestTaxYear,
+  getAvailableTaxYears,
+  resolvePlanStartYear,
+  getTaxPackStatus,
+} from '../../data/taxTables2026.js';
 import { MARKET_ASSUMPTIONS } from '../../data/historicalReturns.js';
 import { MC_RETURN_MODELS } from '../../engine/monteCarlo.js';
 import { parseAccountsCsv } from '../../engine/insights.js';
@@ -42,6 +49,24 @@ export function renderAssumptionsView(root, store) {
   const sName = esc(hh.spouse?.name || 'Spouse');
   const M = MARKET_ASSUMPTIONS;
   const meta = getTablesMeta();
+  const availYears = getAvailableTaxYears();
+  const detectedYear = getActiveBaseYear();
+  const effectiveStartYear = resolvePlanStartYear(plan);
+  const latestTaxYear = getLatestTaxYear();
+  const packStatus = getTaxPackStatus();
+  const isStaleYear = effectiveStartYear > latestTaxYear;
+  const statusLabel = packStatus.source === 'network'
+    ? 'Live verified'
+    : packStatus.source === 'cache'
+      ? 'Cached offline'
+      : 'Bundled offline';
+  const taxYearOptions = [
+    { value: 'auto', label: `Auto (detected ${detectedYear})` },
+    ...availYears.map((y) => ({
+      value: String(y),
+      label: `${y} IRS & state rules${y === detectedYear ? ' (current year)' : ''}`,
+    })),
+  ];
   const annuities = plan.annuities || [];
   const mc = store.getCachedMc();
   const demo = getDemoVideoForView('assumptions');
@@ -91,8 +116,17 @@ export function renderAssumptionsView(root, store) {
         <div class="card-header"><div>
           <h2 class="card-title">Tax, Social Security &amp; Healthcare Rules <span class="hh-q">?</span></h2>
           <p class="card-subtitle">Policy risks and rules that change how much of your money you keep.</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="badge" id="tax-pack-status-badge" title="Tax-rule packs loaded (${availYears.join(', ')})">${esc(statusLabel)} · ${availYears[0]}–${latestTaxYear}</span>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-refresh-tax-packs">Check for Tax Updates</button>
         </div></div>
+        ${isStaleYear ? `
+        <div class="callout callout-warn" style="margin:0 0 12px;padding:10px 12px;border-radius:8px;font-size:13px">
+          <strong>Heads up:</strong> Calendar year is <strong>${effectiveStartYear}</strong>, while verified IRS/state tables currently extend through <strong>${latestTaxYear}</strong>. Brackets and deductions are automatically CPI-indexed from ${latestTaxYear}; click <em>Check for Tax Updates</em> once ${effectiveStartYear} tables are published.
+        </div>` : ''}
         <div class="form-grid-2">
+          ${selectField(plan, 'strategy.taxYearMode', 'Starting tax-year rules', taxYearOptions)}
           ${selectField(plan, 'strategy.taxLawScenario', 'Future federal tax law', [
             { value: 'current', label: 'Current law (OBBBA brackets permanent)' },
             { value: 'higher_rates', label: 'Higher rates: +3 pts from 2030' },
@@ -178,7 +212,7 @@ export function renderAssumptionsView(root, store) {
         <div>
           <h3 style="font-size:14px;margin:0 0 6px">Data sources</h3>
           <ul class="muted-list">
-            <li>Projection starts in <strong>${BASE_YEAR}</strong>; published tables through <strong>${LATEST_TAX_YEAR}</strong>, later years indexed by your inflation assumption.</li>
+            <li>Projection starts in <strong>${effectiveStartYear}</strong> (Tax-pack source: <strong>${esc(statusLabel)}</strong>); published JSON rules through <strong>${latestTaxYear}</strong>, later years indexed by your inflation assumption.</li>
             ${meta.map((m) => `<li><strong>${m.year} tables</strong> (verified ${esc(m.verifiedOn)}): ${m.sources.map(esc).join('; ')}</li>`).join('')}
             <li>Historical returns 1928–2025: Damodaran (NYU Stern) S&amp;P 500, 10-yr Treasury/Baa bonds, T-bills; BLS CPI-U.</li>
           </ul>
@@ -280,5 +314,19 @@ export function renderAssumptionsView(root, store) {
       p.accounts.hsa = Math.round(t.hsa);
       p.accounts.snapshotDate = new Date().toISOString().slice(0, 10);
     }, { immediate: true });
+  });
+
+  root.querySelector('#btn-refresh-tax-packs')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    try {
+      const res = await store.refreshTaxPacks?.(true);
+      btn.textContent = res?.updated ? 'Updated!' : 'Up to date';
+      setTimeout(() => renderAssumptionsView(root, store), 700);
+    } catch {
+      btn.textContent = 'Offline fallback';
+      btn.disabled = false;
+    }
   });
 }

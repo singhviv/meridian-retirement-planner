@@ -3,7 +3,7 @@ import { US_ANNUAL_RETURNS } from '../data/historicalAnnual.js';
 import { resolveWithdrawalConfig } from '../data/defaults.js';
 import { runProjection } from './simulation.js';
 import { buildRiskGuardrailContext } from './riskGuardrails.js';
-import { getAgeFromDob, BASE_YEAR } from '../data/taxTables2026.js';
+import { getAgeFromDob, resolvePlanStartYear } from '../data/taxTables2026.js';
 
 // Tax-aware Monte Carlo
 // ---------------------------------------------------------------------------------------------
@@ -218,10 +218,11 @@ export function runMonteCarlo(plan, options = {}) {
     rbgCtx = buildRiskGuardrailContext(plan, fixedRef.rows, 140);
   }
 
+  const startYear = resolvePlanStartYear(plan);
   const rng = createRng(options.seed || 20260415);
   const inflBase = Number(plan.expenses?.inflationRate) || MARKET_ASSUMPTIONS.inflation.mean;
-  const pStartAge = getAgeFromDob(plan.household.primary.dob, BASE_YEAR);
-  const sStartAge = hasSpouse ? getAgeFromDob(plan.household.spouse.dob, BASE_YEAR) : pStartAge;
+  const pStartAge = getAgeFromDob(plan.household.primary.dob, startYear);
+  const sStartAge = hasSpouse ? getAgeFromDob(plan.household.spouse.dob, startYear) : pStartAge;
   const pPlanLon = Number(plan.household.primary.longevityAge) || 92;
   const sPlanLon = hasSpouse ? Number(plan.household.spouse.longevityAge) || 95 : pPlanLon;
   const pMode = calibrateGompertzMode(pStartAge, pPlanLon);
@@ -341,7 +342,7 @@ export function runMonteCarlo(plan, options = {}) {
 
 // Replay retirement start year directly into each of the 4 historical crash sequences
 export function runHistoricalCrashStressTests(plan, options = {}) {
-  const pStartAge = getAgeFromDob(plan.household.primary.dob, BASE_YEAR);
+  const pStartAge = getAgeFromDob(plan.household.primary.dob, resolvePlanStartYear(plan));
   const retIdx = Math.max(0, (Number(plan.household.primary.retireAge) || 60) - pStartAge);
   const M = MARKET_ASSUMPTIONS;
   const inflBase = Number(plan.expenses.inflationRate) || 0.025;

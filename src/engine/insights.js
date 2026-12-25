@@ -10,7 +10,7 @@ import { runProjection } from './simulation.js';
 import { runMonteCarlo } from './monteCarlo.js';
 import { analyzeRiskBasedGuardrails } from './riskGuardrails.js';
 import { ROTH_POLICIES } from './optimizers.js';
-import { getTaxTable, getAgeFromDob, BASE_YEAR } from '../data/taxTables2026.js';
+import { getTaxTable, getAgeFromDob, resolvePlanStartYear } from '../data/taxTables2026.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const outcome = (proj) => ({
@@ -138,7 +138,8 @@ export function buildActionPlan(plan, proj = null) {
 // ---------------------------------------------------------------------------------------------
 export function validatePlan(plan) {
   const out = [];
-  const t = getTaxTable(BASE_YEAR);
+  const startYear = resolvePlanStartYear(plan);
+  const t = getTaxTable(startYear);
   const L = t.contributionLimits;
   const hh = plan.household;
   const people = [['primary', hh.primary]];
@@ -146,27 +147,27 @@ export function validatePlan(plan) {
   let hsaTotal = 0;
   for (const [key, person] of people) {
     const name = person.name || key;
-    const age = getAgeFromDob(person.dob, BASE_YEAR);
+    const age = getAgeFromDob(person.dob, startYear);
     if (!Number.isFinite(age) || age < 18 || age > 100) out.push({ level: 'error', msg: `${name}: date of birth looks invalid.` });
     const k401Max = L.k401 + (age >= 60 && age <= 63 ? L.k401CatchUp6063 : age >= 50 ? L.k401CatchUp50 : 0);
     if ((Number(person.contribPreTax) || 0) > k401Max && age < Number(person.retireAge)) {
-      out.push({ level: 'warn', msg: `${name}: pre-tax 401(k) contribution $${Number(person.contribPreTax).toLocaleString()} exceeds the ${BASE_YEAR} limit of $${k401Max.toLocaleString()} (incl. catch-up).` });
+      out.push({ level: 'warn', msg: `${name}: pre-tax 401(k) contribution $${Number(person.contribPreTax).toLocaleString()} exceeds the ${startYear} limit of $${k401Max.toLocaleString()} (incl. catch-up).` });
     }
     const iraMax = L.ira + (age >= 50 ? L.iraCatchUp50 : 0);
     if ((Number(person.contribRoth) || 0) > iraMax && age < Number(person.retireAge)) {
-      out.push({ level: 'warn', msg: `${name}: Roth contribution exceeds the ${BASE_YEAR} IRA limit of $${iraMax.toLocaleString()} (fine if part of it is Roth 401(k)).` });
+      out.push({ level: 'warn', msg: `${name}: Roth contribution exceeds the ${startYear} IRA limit of $${iraMax.toLocaleString()} (fine if part of it is Roth 401(k)).` });
     }
     hsaTotal += Number(person.contribHsa) || 0;
     const claim = Number(person.ssClaimAge);
     if (claim < 62 || claim > 70) out.push({ level: 'error', msg: `${name}: Social Security claim age must be between 62 and 70.` });
-    if (Number(person.ssFraMonthly) > 4200) out.push({ level: 'warn', msg: `${name}: FRA benefit above the ${BASE_YEAR} maximum (~$4,152/mo) — check your SSA statement.` });
+    if (Number(person.ssFraMonthly) > 4200) out.push({ level: 'warn', msg: `${name}: FRA benefit above the ${startYear} maximum (~$4,152/mo) — check your SSA statement.` });
     if (Number(person.retireAge) < age) out.push({ level: 'info', msg: `${name}: retirement age is below current age — treated as already retired.` });
     if (Number(person.longevityAge) <= Number(person.retireAge)) out.push({ level: 'error', msg: `${name}: longevity age must be after retirement age.` });
     if (Number(person.longevityAge) < 85) out.push({ level: 'info', msg: `${name}: planning to age ${person.longevityAge} is aggressive — a 65-year-old couple has ~50% odds one lives past 92.` });
     if (person.ruleOf55 && Number(person.retireAge) < 55) out.push({ level: 'warn', msg: `${name}: Rule of 55 requires separating from the employer in or after the year you turn 55.` });
   }
-  const hsaMax = L.hsaFamily + (getAgeFromDob(hh.primary.dob, BASE_YEAR) >= 55 ? L.hsaCatchUp55 : 0) + (hh.includeSpouse && getAgeFromDob(hh.spouse.dob, BASE_YEAR) >= 55 ? L.hsaCatchUp55 : 0);
-  if (hsaTotal > hsaMax) out.push({ level: 'warn', msg: `Household HSA contributions $${hsaTotal.toLocaleString()} exceed the ${BASE_YEAR} family limit of $${hsaMax.toLocaleString()} (incl. catch-ups).` });
+  const hsaMax = L.hsaFamily + (getAgeFromDob(hh.primary.dob, startYear) >= 55 ? L.hsaCatchUp55 : 0) + (hh.includeSpouse && getAgeFromDob(hh.spouse.dob, startYear) >= 55 ? L.hsaCatchUp55 : 0);
+  if (hsaTotal > hsaMax) out.push({ level: 'warn', msg: `Household HSA contributions $${hsaTotal.toLocaleString()} exceed the ${startYear} family limit of $${hsaMax.toLocaleString()} (incl. catch-ups).` });
   const pf = plan.portfolio || {};
   const sumNow = (Number(pf.currentEquityPct) || 0) + (Number(pf.currentBondPct) || 0) + (Number(pf.currentCashPct) || 0);
   if (Math.abs(sumNow - 100) > 0.5) out.push({ level: 'error', msg: `Current allocation adds to ${sumNow}% (should be 100%).` });
@@ -182,7 +183,7 @@ export function validatePlan(plan) {
 // ---------------------------------------------------------------------------------------------
 export function buildSensitivityTornado(plan, metric = 'heirReal') {
   const base = outcome(runProjection(plan));
-  const pAge = getAgeFromDob(plan.household.primary.dob, BASE_YEAR);
+  const pAge = getAgeFromDob(plan.household.primary.dob, resolvePlanStartYear(plan));
   const tests = [
     { id: 'returns', label: 'Investment returns ±1%/yr', lo: (p) => { p.portfolio.returnShift = (Number(p.portfolio.returnShift) || 0) - 0.01; }, hi: (p) => { p.portfolio.returnShift = (Number(p.portfolio.returnShift) || 0) + 0.01; } },
     { id: 'inflation', label: 'Inflation ±0.75%/yr', lo: (p) => { p.expenses.inflationRate = (Number(p.expenses.inflationRate) || 0.025) + 0.0075; }, hi: (p) => { p.expenses.inflationRate = Math.max(0, (Number(p.expenses.inflationRate) || 0.025) - 0.0075); } },
@@ -208,7 +209,7 @@ export function buildSensitivityTornado(plan, metric = 'heirReal') {
 // Roth conversion optimizer (deterministic grid search, then Monte Carlo confirmation of the top 3)
 // ---------------------------------------------------------------------------------------------
 export function optimizeRothConversions(plan, { objective = 'heir', mcTrials = 80 } = {}) {
-  const pAge = getAgeFromDob(plan.household.primary.dob, BASE_YEAR);
+  const pAge = getAgeFromDob(plan.household.primary.dob, resolvePlanStartYear(plan));
   const retire = Number(plan.household.primary.retireAge) || 60;
   const startAges = [...new Set([Math.max(pAge, retire), Math.max(pAge, retire + 3)])];
   const endAges = [70, 74, 77];
@@ -245,7 +246,7 @@ export function optimizeRothConversions(plan, { objective = 'heir', mcTrials = 8
 // ---------------------------------------------------------------------------------------------
 export function analyzeWidowPenalty(plan) {
   if (!plan.household.includeSpouse) return { applicable: false };
-  const pAgeNow = getAgeFromDob(plan.household.primary.dob, BASE_YEAR);
+  const pAgeNow = getAgeFromDob(plan.household.primary.dob, resolvePlanStartYear(plan));
   const deathAge = Math.max(pAgeNow + 5, Math.min(80, (Number(plan.household.primary.retireAge) || 60) + 15));
   const rows = ROTH_POLICIES.map((pol) => {
     const p = clone(plan);

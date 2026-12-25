@@ -1,15 +1,120 @@
-// Multi-year US tax tables (2026 + 2027 official figures) with automatic Jan-1 rollover.
-// Federal brackets/LTCG/std deduction, OBBBA senior deduction, NIIT, SS provisional income,
-// Medicare Part B/D + IRMAA (2-year lookback), ACA applicable %, HHS FPL, SECURE 2.0 RMDs, QCD,
-// contribution limits. Years beyond the latest table are indexed from the latest table by inflation.
+// Multi-year US tax tables (bundled 2026 + 2027 offline fallback + runtime JSON packs)
+// with automatic Jan-1 rollover, declarative legislative rules, and dynamic year loading.
 //
-// File name kept as taxTables2026.js for import stability; it now holds every published year.
+// File name kept as taxTables2026.js for import stability; it now manages every published year.
 
-// ---------------------------------------------------------------------------
-// Active projection start year
-// ---------------------------------------------------------------------------
+import { BUNDLED_TAX_PACKS } from './taxYears/bundled.js';
+
 export const FIRST_TAX_YEAR = 2026;
-export const LATEST_TAX_YEAR = 2027;
+
+const DEFAULT_RULES = {
+  seniorBonus: {
+    perPerson: 6000,
+    firstYear: 2025,
+    lastYear: 2028,
+    phaseoutStart: { mfj: 150000, single: 75000 },
+    phaseoutRate: 0.06,
+  },
+  acaEnhancedPtc: false,
+  niit: { mfj: 250000, single: 200000, rate: 0.038 },
+  ssProvisional: {
+    mfj: { tier1: 32000, tier2: 44000 },
+    single: { tier1: 25000, tier2: 34000 },
+  },
+  stateScheduleYear: 2026,
+  stateOverrides: {},
+};
+
+function cloneAndConvertBrackets(list) {
+  return (list || []).map((b) => ({
+    ...b,
+    max: b.max == null || b.max === Infinity ? Infinity : Number(b.max),
+  }));
+}
+
+export function validateTaxPack(raw) {
+  if (!raw || typeof raw !== 'object') return 'Tax pack must be an object';
+  const y = Number(raw.year);
+  if (!Number.isInteger(y) || y < FIRST_TAX_YEAR || y > 2100) return 'Invalid tax pack year';
+  if (!raw.standardDeduction || !(Number(raw.standardDeduction.mfj) > 0) || !(Number(raw.standardDeduction.single) > 0)) {
+    return `Tax pack ${y}: missing standardDeduction`;
+  }
+  if (!raw.agedAddOn || !Number.isFinite(Number(raw.agedAddOn.mfjPerSpouse))) {
+    return `Tax pack ${y}: missing agedAddOn`;
+  }
+  for (const status of ['mfj', 'single']) {
+    if (!Array.isArray(raw.federalBrackets?.[status]) || raw.federalBrackets[status].length < 2) {
+      return `Tax pack ${y}: missing federalBrackets.${status}`;
+    }
+    if (!Array.isArray(raw.ltcgBrackets?.[status]) || raw.ltcgBrackets[status].length < 2) {
+      return `Tax pack ${y}: missing ltcgBrackets.${status}`;
+    }
+    if (!Array.isArray(raw.irmaa?.[status]) || raw.irmaa[status].length < 2) {
+      return `Tax pack ${y}: missing irmaa.${status}`;
+    }
+  }
+  if (!Array.isArray(raw.acaApplicablePct) || raw.acaApplicablePct.length < 2) {
+    return `Tax pack ${y}: missing acaApplicablePct`;
+  }
+  if (!raw.medicare || !(Number(raw.medicare.partBMonthly) > 0)) {
+    return `Tax pack ${y}: missing medicare rates`;
+  }
+  if (!raw.contributionLimits || !(Number(raw.contributionLimits.k401) > 0)) {
+    return `Tax pack ${y}: missing contributionLimits`;
+  }
+  if (!raw.fpl || typeof raw.fpl !== 'object' || Object.keys(raw.fpl).length === 0) {
+    return `Tax pack ${y}: missing fpl table`;
+  }
+  return null;
+}
+
+export function normalizeTaxPack(raw) {
+  const err = validateTaxPack(raw);
+  if (err) throw new Error(err);
+  const rules = {
+    seniorBonus: { ...DEFAULT_RULES.seniorBonus, ...(raw.rules?.seniorBonus || {}) },
+    acaEnhancedPtc: Boolean(raw.rules?.acaEnhancedPtc),
+    niit: { ...DEFAULT_RULES.niit, ...(raw.rules?.niit || {}) },
+    ssProvisional: {
+      mfj: { ...DEFAULT_RULES.ssProvisional.mfj, ...(raw.rules?.ssProvisional?.mfj || {}) },
+      single: { ...DEFAULT_RULES.ssProvisional.single, ...(raw.rules?.ssProvisional?.single || {}) },
+    },
+    stateScheduleYear: Number(raw.rules?.stateScheduleYear) || 2026,
+    stateOverrides: raw.rules?.stateOverrides && typeof raw.rules.stateOverrides === 'object' ? raw.rules.stateOverrides : {},
+  };
+  return {
+    ...raw,
+    year: Number(raw.year),
+    federalBrackets: {
+      mfj: cloneAndConvertBrackets(raw.federalBrackets.mfj),
+      single: cloneAndConvertBrackets(raw.federalBrackets.single),
+    },
+    ltcgBrackets: {
+      mfj: cloneAndConvertBrackets(raw.ltcgBrackets.mfj),
+      single: cloneAndConvertBrackets(raw.ltcgBrackets.single),
+    },
+    irmaa: {
+      mfj: cloneAndConvertBrackets(raw.irmaa.mfj),
+      single: cloneAndConvertBrackets(raw.irmaa.single),
+    },
+    saltCap: {
+      cap: Number(raw.saltCap?.cap ?? 40400),
+      phaseoutStart: Number(raw.saltCap?.phaseoutStart ?? 505000),
+      floor: Number(raw.saltCap?.floor ?? 10000),
+      sunsetAfterYear: Number(raw.saltCap?.sunsetAfterYear ?? 2029),
+      postSunsetCap: Number(raw.saltCap?.postSunsetCap ?? 10000),
+    },
+    estateExemptionPerPerson: Number(raw.estateExemptionPerPerson) || 15000000,
+    rules,
+    verifiedOn: raw.verifiedOn || 'bundled',
+    sources: Array.isArray(raw.sources) ? raw.sources : [],
+  };
+}
+
+export function getDetectedCalendarYear() {
+  const now = new Date().getFullYear();
+  return Math.max(FIRST_TAX_YEAR, now);
+}
 
 function resolveBaseYear() {
   let override = null;
@@ -26,200 +131,135 @@ function resolveBaseYear() {
     override = null;
   }
   if (Number.isFinite(override) && override >= 2020 && override <= 2100) return Math.round(override);
-  const now = new Date().getFullYear();
-  return Math.max(FIRST_TAX_YEAR, now);
+  return getDetectedCalendarYear();
 }
 
 // First projected calendar year (rolls automatically on Jan 1; override via
 // MERIDIAN_BASE_YEAR env var, globalThis.__MERIDIAN_BASE_YEAR__, or ?taxYear=YYYY)
 export const BASE_YEAR = resolveBaseYear();
 
-// ---------------------------------------------------------------------------
-// Published tables keyed by tax year
-// ---------------------------------------------------------------------------
-export const TAX_TABLES = {
-  2026: {
-    year: 2026,
-    standardDeduction: { mfj: 32200, single: 16100 },
-    agedAddOn: { mfjPerSpouse: 1650, single: 2050 },
-    federalBrackets: {
-      mfj: [
-        { rate: 0.10, max: 24800 },
-        { rate: 0.12, max: 100800 },
-        { rate: 0.22, max: 211400 },
-        { rate: 0.24, max: 403550 },
-        { rate: 0.32, max: 512450 },
-        { rate: 0.35, max: 768700 },
-        { rate: 0.37, max: Infinity },
-      ],
-      single: [
-        { rate: 0.10, max: 12400 },
-        { rate: 0.12, max: 50400 },
-        { rate: 0.22, max: 105700 },
-        { rate: 0.24, max: 201775 },
-        { rate: 0.32, max: 256225 },
-        { rate: 0.35, max: 640600 },
-        { rate: 0.37, max: Infinity },
-      ],
-    },
-    ltcgBrackets: {
-      mfj: [
-        { rate: 0.00, max: 98900 },
-        { rate: 0.15, max: 613700 },
-        { rate: 0.20, max: Infinity },
-      ],
-      single: [
-        { rate: 0.00, max: 49450 },
-        { rate: 0.15, max: 545500 },
-        { rate: 0.20, max: Infinity },
-      ],
-    },
-    // Medicare (CMS 2026 fact sheet, Nov 14 2025)
-    medicare: { partBMonthly: 202.9, partDMonthly: 50, medigapMonthly: 220 },
-    irmaa: {
-      // annual per-person surcharge (Part B + Part D IRMAA)
-      mfj: [
-        { tier: 0, max: 218000, annualPerPerson: 0 },
-        { tier: 1, max: 274000, annualPerPerson: 1148.4 },
-        { tier: 2, max: 342000, annualPerPerson: 2884.8 },
-        { tier: 3, max: 410000, annualPerPerson: 4620 },
-        { tier: 4, max: 750000, annualPerPerson: 6355.2 },
-        { tier: 5, max: Infinity, annualPerPerson: 6936 },
-      ],
-      single: [
-        { tier: 0, max: 109000, annualPerPerson: 0 },
-        { tier: 1, max: 137000, annualPerPerson: 1148.4 },
-        { tier: 2, max: 171000, annualPerPerson: 2884.8 },
-        { tier: 3, max: 205000, annualPerPerson: 4620 },
-        { tier: 4, max: 500000, annualPerPerson: 6355.2 },
-        { tier: 5, max: Infinity, annualPerPerson: 6936 },
-      ],
-    },
-    // ACA required contribution % of household income (Rev. Proc. 2025-25), linear within bands
-    acaApplicablePct: [
-      { from: 0, to: 133, start: 0.021, end: 0.021 },
-      { from: 133, to: 150, start: 0.0314, end: 0.0419 },
-      { from: 150, to: 200, start: 0.0419, end: 0.066 },
-      { from: 200, to: 250, start: 0.066, end: 0.0844 },
-      { from: 250, to: 300, start: 0.0844, end: 0.0996 },
-      { from: 300, to: 400, start: 0.0996, end: 0.0996 },
-    ],
-    // ACA coverage year N uses the HHS poverty guideline published for year N-1
-    acaFplYear: 2025,
-    qcdLimit: 111000,
-    saltCap: { cap: 40400, phaseoutStart: 505000, floor: 10000 },
-    contributionLimits: {
-      k401: 24500, k401CatchUp50: 8000, k401CatchUp6063: 11250,
-      ira: 7500, iraCatchUp50: 1100,
-      hsaSelf: 4400, hsaFamily: 8750, hsaCatchUp55: 1000,
-      rothCatchUpWageThreshold: 150000,
-    },
-    ssEarningsTest: { underFra: 24480, fraYear: 65160 },
-    estateExemptionPerPerson: 15000000,
-    sources: [
-      'IRS Rev. Proc. 2025-32 (2026 brackets, std deduction, LTCG, QCD)',
-      'P.L. 119-21 OBBBA (senior deduction 2025-2028, SALT cap, estate exemption)',
-      'CMS 2026 Medicare Parts B & D premiums fact sheet (Nov 14 2025)',
-      'IRS Rev. Proc. 2025-25 (2026 ACA applicable percentage)',
-      'HHS 2025 Poverty Guidelines (used for 2026 ACA coverage)',
-      'IRS Notice 2025-67 (2026 retirement plan limits), Rev. Proc. 2025-19 (2026 HSA)',
-    ],
-    verifiedOn: '2026-12-24',
-  },
-  2027: {
-    year: 2027,
-    standardDeduction: { mfj: 33200, single: 16600 },
-    agedAddOn: { mfjPerSpouse: 1700, single: 2100 },
-    federalBrackets: {
-      mfj: [
-        { rate: 0.10, max: 25600 },
-        { rate: 0.12, max: 104050 },
-        { rate: 0.22, max: 218250 },
-        { rate: 0.24, max: 416650 },
-        { rate: 0.32, max: 529100 },
-        { rate: 0.35, max: 793650 },
-        { rate: 0.37, max: Infinity },
-      ],
-      single: [
-        { rate: 0.10, max: 12800 },
-        { rate: 0.12, max: 52025 },
-        { rate: 0.22, max: 109125 },
-        { rate: 0.24, max: 208325 },
-        { rate: 0.32, max: 264550 },
-        { rate: 0.35, max: 661375 },
-        { rate: 0.37, max: Infinity },
-      ],
-    },
-    ltcgBrackets: {
-      mfj: [
-        { rate: 0.00, max: 102100 },
-        { rate: 0.15, max: 633600 },
-        { rate: 0.20, max: Infinity },
-      ],
-      single: [
-        { rate: 0.00, max: 51050 },
-        { rate: 0.15, max: 563200 },
-        { rate: 0.20, max: Infinity },
-      ],
-    },
-    medicare: { partBMonthly: 209.4, partDMonthly: 52, medigapMonthly: 228 },
-    irmaa: {
-      mfj: [
-        { tier: 0, max: 224000, annualPerPerson: 0 },
-        { tier: 1, max: 282000, annualPerPerson: 1189.2 },
-        { tier: 2, max: 354000, annualPerPerson: 2989.2 },
-        { tier: 3, max: 424000, annualPerPerson: 4788 },
-        { tier: 4, max: 750000, annualPerPerson: 6586.8 },
-        { tier: 5, max: Infinity, annualPerPerson: 7185.6 },
-      ],
-      single: [
-        { tier: 0, max: 112000, annualPerPerson: 0 },
-        { tier: 1, max: 141000, annualPerPerson: 1189.2 },
-        { tier: 2, max: 177000, annualPerPerson: 2989.2 },
-        { tier: 3, max: 212000, annualPerPerson: 4788 },
-        { tier: 4, max: 500000, annualPerPerson: 6586.8 },
-        { tier: 5, max: Infinity, annualPerPerson: 7185.6 },
-      ],
-    },
-    acaApplicablePct: [
-      { from: 0, to: 133, start: 0.0215, end: 0.0215 },
-      { from: 133, to: 150, start: 0.0323, end: 0.043 },
-      { from: 150, to: 200, start: 0.043, end: 0.0678 },
-      { from: 200, to: 250, start: 0.0678, end: 0.0866 },
-      { from: 250, to: 300, start: 0.0866, end: 0.1022 },
-      { from: 300, to: 400, start: 0.1022, end: 0.1022 },
-    ],
-    acaFplYear: 2026,
-    qcdLimit: 114000,
-    saltCap: { cap: 40804, phaseoutStart: 510050, floor: 10000 },
-    contributionLimits: {
-      k401: 25500, k401CatchUp50: 8500, k401CatchUp6063: 11750,
-      ira: 7500, iraCatchUp50: 1100,
-      hsaSelf: 4500, hsaFamily: 9000, hsaCatchUp55: 1000,
-      rothCatchUpWageThreshold: 155000,
-    },
-    ssEarningsTest: { underFra: 25560, fraYear: 67920 },
-    estateExemptionPerPerson: 15500000,
-    sources: [
-      'IRS Rev. Proc. 2026-35 (2027 brackets, std deduction, LTCG, QCD)',
-      'CMS 2027 Medicare Parts B & D premiums fact sheet',
-      'IRS Rev. Proc. 2026-26 (2027 ACA applicable percentage)',
-      'HHS 2026 Poverty Guidelines (used for 2027 ACA coverage)',
-      'IRS 2027 retirement plan & HSA limits; SSA 2027 COLA fact sheet',
-    ],
-    verifiedOn: '2026-12-24',
-  },
+export const TAX_TABLES = {};
+export const FPL_TABLES = {};
+const _runtimeRawPacks = new Map();
+
+function applyNormalizedPack(norm) {
+  TAX_TABLES[norm.year] = norm;
+  if (norm.fpl && typeof norm.fpl === 'object') {
+    for (const [k, row] of Object.entries(norm.fpl)) {
+      const fy = Number(k);
+      if (Number.isInteger(fy) && row && Number(row.base) > 0) {
+        FPL_TABLES[fy] = row;
+      }
+    }
+  }
+}
+
+for (const raw of Object.values(BUNDLED_TAX_PACKS)) {
+  applyNormalizedPack(normalizeTaxPack(raw));
+}
+
+export const BUNDLED_LATEST_TAX_YEAR = Math.max(...Object.keys(TAX_TABLES).map(Number));
+export let LATEST_TAX_YEAR = BUNDLED_LATEST_TAX_YEAR;
+export let LATEST_FPL_YEAR = Math.max(...Object.keys(FPL_TABLES).map(Number));
+
+const _packStatus = {
+  source: 'bundled', // 'bundled' | 'cache' | 'network'
+  detectedYear: getDetectedCalendarYear(),
+  bundledLatestYear: BUNDLED_LATEST_TAX_YEAR,
+  activeLatestYear: LATEST_TAX_YEAR,
+  loadedYears: Object.keys(TAX_TABLES).map(Number).sort((a, b) => a - b),
+  lastCheckedAt: null,
+  lastError: null,
 };
 
-// HHS poverty guidelines by publication year (contiguous US, AK, HI)
-export const FPL_TABLES = {
-  2025: { base: 15650, perAdditionalPerson: 5500, AK: { base: 19550, perAdditionalPerson: 6880 }, HI: { base: 17990, perAdditionalPerson: 6330 } },
-  2026: { base: 15960, perAdditionalPerson: 5680, AK: { base: 19950, perAdditionalPerson: 7100 }, HI: { base: 18360, perAdditionalPerson: 6530 } },
-};
-export const LATEST_FPL_YEAR = 2026;
+function syncMetaCounts() {
+  const taxYears = Object.keys(TAX_TABLES).map(Number).sort((a, b) => a - b);
+  const fplYears = Object.keys(FPL_TABLES).map(Number).sort((a, b) => a - b);
+  LATEST_TAX_YEAR = taxYears[taxYears.length - 1] || BUNDLED_LATEST_TAX_YEAR;
+  LATEST_FPL_YEAR = fplYears[fplYears.length - 1] || 2026;
+  _packStatus.activeLatestYear = LATEST_TAX_YEAR;
+  _packStatus.loadedYears = taxYears;
+  _packStatus.detectedYear = getDetectedCalendarYear();
+}
 
-// OBBBA "senior bonus" deduction: $6,000 per person 65+, tax years 2025-2028 (not indexed),
-// reduced by 6% of MAGI above $75k (single) / $150k (MFJ). Available to itemizers too.
+export function registerRuntimeTaxPack(rawPack, { source = 'network', checkedAt = null } = {}) {
+  const norm = normalizeTaxPack(rawPack);
+  const prev = TAX_TABLES[norm.year];
+  const changed =
+    !prev ||
+    prev.verifiedOn !== norm.verifiedOn ||
+    JSON.stringify(prev.standardDeduction) !== JSON.stringify(norm.standardDeduction) ||
+    JSON.stringify(prev.federalBrackets) !== JSON.stringify(norm.federalBrackets) ||
+    JSON.stringify(prev.rules) !== JSON.stringify(norm.rules);
+  applyNormalizedPack(norm);
+  _runtimeRawPacks.set(norm.year, JSON.parse(JSON.stringify(rawPack)));
+  syncMetaCounts();
+  _packStatus.source = source;
+  if (checkedAt) _packStatus.lastCheckedAt = checkedAt;
+  _packStatus.lastError = null;
+  return { year: norm.year, changed };
+}
+
+export function exportRuntimeTaxPacks() {
+  return Array.from(_runtimeRawPacks.values());
+}
+
+export function hydrateRuntimeTaxPacks(rawPacks, meta = {}) {
+  if (!Array.isArray(rawPacks) || !rawPacks.length) return false;
+  let changed = false;
+  for (const raw of rawPacks) {
+    try {
+      const res = registerRuntimeTaxPack(raw, meta);
+      if (res.changed) changed = true;
+    } catch {
+      // Ignore invalid runtime entries and keep bundled fallback safe
+    }
+  }
+  return changed;
+}
+
+export function getTaxPackStatus() {
+  return {
+    ..._packStatus,
+    detectedYear: getDetectedCalendarYear(),
+    loadedYears: [..._packStatus.loadedYears],
+  };
+}
+
+export function setTaxPackStatus(patch = {}) {
+  Object.assign(_packStatus, patch);
+  _packStatus.detectedYear = getDetectedCalendarYear();
+}
+
+export function getActiveBaseYear() {
+  return BASE_YEAR;
+}
+
+export function getLatestTaxYear() {
+  return LATEST_TAX_YEAR;
+}
+
+export function getLatestFplYear() {
+  return LATEST_FPL_YEAR;
+}
+
+export function getAvailableTaxYears() {
+  return Object.keys(TAX_TABLES).map(Number).sort((a, b) => a - b);
+}
+
+// Resolves a plan's effective starting tax/projection year:
+// 'auto' (default) -> BASE_YEAR (detected calendar year >= 2026);
+// explicit numeric string (e.g. '2026', '2027', '2028') -> that chosen year.
+export function resolvePlanStartYear(plan) {
+  const mode = plan?.strategy?.taxYearMode;
+  if (mode && mode !== 'auto') {
+    const y = Math.round(Number(mode));
+    if (Number.isInteger(y) && y >= FIRST_TAX_YEAR && y <= 2100) return y;
+  }
+  return BASE_YEAR;
+}
+
+// OBBBA "senior bonus" deduction defaults (2025-2028), mirrored per year inside pack.rules
 export const OBBBA_SENIOR_DEDUCTION = {
   perPerson: 6000,
   firstYear: 2025,
@@ -230,19 +270,54 @@ export const OBBBA_SENIOR_DEDUCTION = {
 
 export function getTaxTableYear(year) {
   const y = Math.round(Number(year) || BASE_YEAR);
-  return Math.min(LATEST_TAX_YEAR, Math.max(FIRST_TAX_YEAR, y));
+  const avail = getAvailableTaxYears();
+  if (TAX_TABLES[y]) return y;
+  if (y <= FIRST_TAX_YEAR) return avail[0] || FIRST_TAX_YEAR;
+  // Find highest published year <= y (supports gaps or future packs cleanly)
+  let best = avail[0] || FIRST_TAX_YEAR;
+  for (const ay of avail) {
+    if (ay <= y) best = ay;
+  }
+  return Math.min(LATEST_TAX_YEAR, best);
 }
 
 export function getTaxTable(year = BASE_YEAR) {
   return TAX_TABLES[getTaxTableYear(year)];
 }
 
+export function getTaxRulesForYear(year = BASE_YEAR) {
+  return getTaxTable(year)?.rules || DEFAULT_RULES;
+}
+
+export function getSaltCapForYear(year = BASE_YEAR, inflFactor = 1) {
+  const y = Math.round(Number(year) || BASE_YEAR);
+  const tbl = getTaxTable(y);
+  const cfg = tbl.saltCap;
+  if (cfg.sunsetAfterYear && y > cfg.sunsetAfterYear) {
+    return {
+      cap: cfg.postSunsetCap ?? 10000,
+      phaseoutStart: Infinity,
+      floor: cfg.postSunsetCap ?? 10000,
+      sunsetApplied: true,
+    };
+  }
+  return {
+    cap: cfg.cap * inflFactor,
+    phaseoutStart: cfg.phaseoutStart * inflFactor,
+    floor: cfg.floor * inflFactor,
+    sunsetApplied: false,
+  };
+}
+
 export function getTablesMeta() {
-  return Object.values(TAX_TABLES).map((t) => ({ year: t.year, verifiedOn: t.verifiedOn, sources: t.sources }));
+  return getAvailableTaxYears().map((y) => {
+    const t = TAX_TABLES[y];
+    return { year: t.year, verifiedOn: t.verifiedOn, sources: t.sources };
+  });
 }
 
 // ---------------------------------------------------------------------------
-// Statutorily unindexed thresholds
+// Statutorily unindexed thresholds (defaults / compatibility exports)
 // ---------------------------------------------------------------------------
 export const NIIT_THRESHOLD = {
   mfj: 250000,

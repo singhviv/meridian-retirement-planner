@@ -24,7 +24,11 @@ app.get('/healthz', (_req, res) => {
 app.use(express.static(distDir, {
   maxAge: '1h',
   setHeaders(res, filePath) {
-    if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+    if (
+      filePath.endsWith('index.html') ||
+      filePath.endsWith('sw.js') ||
+      filePath.includes(`${path.sep}tax-rules${path.sep}`)
+    ) {
       res.setHeader('Cache-Control', 'no-cache');
     }
   },

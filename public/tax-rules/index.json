@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-25",
+  "latestYear": 2027,
+  "packs": [
+    {
+      "year": 2026,
+      "url": "./tax-rules/2026.json",
+      "verifiedOn": "2026-12-25",
+      "sourcesCount": 6
+    },
+    {
+      "year": 2027,
+      "url": "./tax-rules/2027.json",
+      "verifiedOn": "2026-12-25",
+      "sourcesCount": 5
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { ROTH_POLICIES, SPENDING_POLICIES, DRAWDOWN_ORDERS } from './optimizers.
 import { GOAL_DEMO_LIST } from '../data/demoVideos.js';
 import { STATE_DATA } from '../data/stateData.js';
 import { resolveWithdrawalConfig } from '../data/defaults.js';
+import { getAvailableTaxYears } from '../data/taxTables2026.js';
 
 export const ASSISTANT_QUICK_CHIPS = [
   { label: 'Tax-free heir legacy', query: 'How do I maximize tax-free inheritance for heirs?' },
@@ -332,7 +333,7 @@ function buildCuratedEntries(plan, mc) {
       icon: '🧮',
       badge: 'Calculation Formula',
       title: 'How Federal, State, ACA MAGI, Medicare IRMAA & Heir Legacy Are Calculated',
-      summary: 'Tracks AGI, IRMAA MAGI (2-yr lookback), and ACA MAGI (incl. untaxed SS + dividends/interest) separately every year using published 2026–2027 IRS/CMS/HHS tables and SECURE 2.0 10-year heir rules.',
+      summary: `Tracks AGI, IRMAA MAGI (2-yr lookback), and ACA MAGI (incl. untaxed SS + dividends/interest) separately every year using published ${(() => { const y = getAvailableTaxYears(); return y.length > 1 ? `${y[0]}–${y[y.length - 1]}` : String(y[0] || 2026); })()} IRS/CMS/HHS tables and SECURE 2.0 10-year heir rules.`,
       view: 'cashflow',
       highlightSelector: '[data-help="card-stacked-cf"]',
       calcKey: 'kpi-taxes',

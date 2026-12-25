@@ -242,19 +242,57 @@ export const STATE_TAX_SCHEDULES_2026 = {
   },
 };
 
+import { BASE_YEAR, getTaxRulesForYear } from './taxTables2026.js';
+
 export const STATE_CODES = Object.keys(STATE_DATA).sort((a, b) =>
   STATE_DATA[a].name.localeCompare(STATE_DATA[b].name)
 );
 
-export function getStateInfo(code) {
-  return STATE_DATA[code] || STATE_DATA.CA;
+function getStateOverrides(year = BASE_YEAR) {
+  return getTaxRulesForYear(year)?.stateOverrides || {};
 }
 
-export function getStateTaxSchedule(code) {
-  return STATE_TAX_SCHEDULES_2026[code] || null;
+export function getStateInfo(code, year = BASE_YEAR) {
+  const base = STATE_DATA[code] || STATE_DATA.CA;
+  const ov = getStateOverrides(year)?.stateInfo?.[code];
+  return ov ? { ...base, ...ov } : base;
 }
 
-// Age-based state retirement-income exclusions (2026 law, simplified).
+function normalizeStateBrackets(brackets) {
+  if (!brackets || typeof brackets !== 'object') return brackets;
+  const normList = (arr) => (arr || []).map((b) => ({
+    ...b,
+    max: b.max == null || b.max === Infinity ? Infinity : Number(b.max),
+  }));
+  return {
+    ...brackets,
+    ...(brackets.mfj ? { mfj: normList(brackets.mfj) } : {}),
+    ...(brackets.single ? { single: normList(brackets.single) } : {}),
+  };
+}
+
+export function getStateTaxSchedule(code, year = BASE_YEAR) {
+  const base = STATE_TAX_SCHEDULES_2026[code] || null;
+  const ov = getStateOverrides(year)?.stateSchedules?.[code];
+  if (!ov) return base;
+  const merged = base ? { ...base, ...ov } : { ...ov };
+  if (ov.brackets) {
+    merged.brackets = normalizeStateBrackets({ ...(base?.brackets || {}), ...ov.brackets });
+  }
+  return merged;
+}
+
+// Returns the statutory base year that a state's schedule/rate corresponds to for CPI indexing.
+export function getStateScheduleBaseYear(year = BASE_YEAR, code = null) {
+  const rules = getTaxRulesForYear(year);
+  const ov = rules?.stateOverrides;
+  if (code && (ov?.stateSchedules?.[code] || ov?.stateInfo?.[code])) {
+    return Number(year) || 2026;
+  }
+  return Number(rules?.stateScheduleYear) || 2026;
+}
+
+// Age-based state retirement-income exclusions (2026 law baseline, overridable per tax year).
 //   tiers: per-person cap by minimum age (last matching tier wins)
 //   householdCap: overrides per-person caps (e.g. NJ $100k MFJ / $75k single)
 //   agiLimit: exclusion disappears above this federal AGI (cliff); phaseout: $1-for-$1 reduction above AGI
@@ -276,11 +314,14 @@ export const STATE_RETIREMENT_EXCLUSIONS = {
   MI: { tiers: [{ age: 0, amount: 1e12 }], note: 'MI retirement/pension benefits fully deductible from 2026 (phase-in complete)' },
 };
 
-export function getStateRetirementExclusion(code) {
-  return STATE_RETIREMENT_EXCLUSIONS[code] || null;
+export function getStateRetirementExclusion(code, year = BASE_YEAR) {
+  const base = STATE_RETIREMENT_EXCLUSIONS[code] || null;
+  const ov = getStateOverrides(year)?.retirementExclusions?.[code];
+  if (!ov) return base;
+  return base ? { ...base, ...ov } : ov;
 }
 
-// State estate / inheritance taxes (2026, simplified to an approximate average rate on the taxable excess).
+// State estate / inheritance taxes (2026 baseline, overridable per tax year).
 // cliff: whole estate taxed once it exceeds 105% of the exemption (NY). inheritanceRate: applied to whole
 // estate passing to children (PA lineal rate). Portability is NOT available for state exemptions.
 export const STATE_ESTATE_TAX = {
@@ -300,8 +341,10 @@ export const STATE_ESTATE_TAX = {
   PA: { exemption: 0, rate: 0, inheritanceRate: 0.045 },
 };
 
-export function calcStateEstateTax(stateCode, estateValue, inflFactor = 1) {
-  const r = STATE_ESTATE_TAX[stateCode];
+export function calcStateEstateTax(stateCode, estateValue, inflFactor = 1, year = BASE_YEAR) {
+  const base = STATE_ESTATE_TAX[stateCode];
+  const ov = getStateOverrides(year)?.estateTax?.[stateCode];
+  const r = ov ? { ...(base || {}), ...ov } : base;
   if (!r || estateValue <= 0) return 0;
   if (r.inheritanceRate) return estateValue * r.inheritanceRate;
   const ex = r.exemption * inflFactor;

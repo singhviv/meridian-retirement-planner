@@ -21,6 +21,7 @@ import {
   getEffectiveAccounts,
 } from '../data/defaults.js';
 import { runMonteCarlo } from '../engine/monteCarlo.js';
+import { exportRuntimeTaxPacks, getAvailableTaxYears, getTaxTable } from '../data/taxTables2026.js';
 import { autoVersion } from './versions.js';
 
 const SAVE_DEBOUNCE_MS = 2500;
@@ -176,12 +177,21 @@ export class MeridianStore {
     return this.activeScenario?.plan || createDemoPlan();
   }
 
+  invalidateMcAndEmit() {
+    this._mcCache?.clear();
+    this._mcProvisional?.clear();
+    this.emit();
+  }
+
   // Full tax-aware Monte Carlo (every trial re-runs the whole engine) executes in a Web Worker.
   // Until the worker answers, callers receive a quick provisional estimate flagged `provisional: true`.
   getCachedMc(scenario) {
     const sc = scenario || this.activeScenario;
     if (!sc) return null;
-    const key = `${sc.id}:${JSON.stringify(sc.plan)}`;
+    const taxSig = getAvailableTaxYears()
+      .map((y) => `${y}:${getTaxTable(y)?.verifiedOn || ''}`)
+      .join(',');
+    const key = `${sc.id}:${taxSig}:${JSON.stringify(sc.plan)}`;
     if (this._mcCache.has(key)) return this._mcCache.get(key);
     const trials = Math.max(100, Math.min(2000, Number(sc.plan?.portfolio?.mcTrials) || 500));
     const worker = this._getMcWorker();
@@ -247,7 +257,12 @@ export class MeridianStore {
     const id = this._mcJobSeq;
     this._mcJobs.set(id, { key: job.key });
     this._mcBusy = true;
-    this._mcWorker.postMessage({ id, plan: job.plan, options: job.options });
+    this._mcWorker.postMessage({
+      id,
+      plan: job.plan,
+      options: job.options,
+      runtimePacks: exportRuntimeTaxPacks(),
+    });
   }
 
   // --- Layer A: Synchronous Crash-Recovery Local Write-Ahead Drafts ---

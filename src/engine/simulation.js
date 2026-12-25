@@ -1,16 +1,17 @@
 import {
   BASE_YEAR,
-  LATEST_TAX_YEAR,
   PRIMARY_HOME_CG_EXCLUSION,
   getTaxTable,
   getTaxTableYear,
+  getLatestTaxYear,
   getMedicareBaseAnnual,
   getAgeFromDob,
   getRmdDivisor,
   getRmdStartAge,
   reaches595InYear,
+  resolvePlanStartYear,
 } from '../data/taxTables2026.js';
-import { getStateInfo, calcStateEstateTax } from '../data/stateData.js';
+import { getStateInfo, getStateScheduleBaseYear, calcStateEstateTax } from '../data/stateData.js';
 import { MARKET_ASSUMPTIONS, HISTORICAL_CRASHES } from '../data/historicalReturns.js';
 import { getEffectiveAccounts, getOperatingExpenseTotal, resolveWithdrawalConfig } from '../data/defaults.js';
 import { getAnnualSsBenefit, getSpousalAdjustmentFactor } from './socialSecurity.js';
@@ -138,9 +139,10 @@ export function runProjection(plan, options = {}) {
   const s = hh.spouse;
   const hasSpouse = !!hh.includeSpouse;
   const pf = plan.portfolio || {};
+  const startYear = resolvePlanStartYear(plan);
 
-  const pStartAge = getAgeFromDob(p.dob, BASE_YEAR);
-  const sStartAge = hasSpouse ? getAgeFromDob(s.dob, BASE_YEAR) : pStartAge;
+  const pStartAge = getAgeFromDob(p.dob, startYear);
+  const sStartAge = hasSpouse ? getAgeFromDob(s.dob, startYear) : pStartAge;
   const pRetAge = Number(p.retireAge) || 60;
   const sRetAge = hasSpouse ? Number(s.retireAge) || 58 : pRetAge;
   const pLon = Math.max(pStartAge + 1, Number(options.longevityOverride?.primary) || Number(p.longevityAge) || 92);
@@ -298,14 +300,14 @@ export function runProjection(plan, options = {}) {
 
   // Index factor that converts a table published for `tableYear` into the current row's dollars
   const idxFor = (hist, base, tableYear, curFactor, i) => {
-    const off = tableYear - BASE_YEAR;
+    const off = tableYear - startYear;
     if (off >= 0 && off <= i) return curFactor / hist[off];
     if (off < 0) return curFactor * Math.pow(1 + base, -off);
     return curFactor;
   };
 
   for (let i = 0; i < horizonYears; i++) {
-    const year = BASE_YEAR + i;
+    const year = startYear + i;
     const pAge = pStartAge + i;
     const sAge = sStartAge + i;
     const pAlive = pAge <= pLon;
@@ -330,10 +332,9 @@ export function runProjection(plan, options = {}) {
 
     const taxYear = getTaxTableYear(year);
     const taxIdx = idxFor(inflHist, inflBase, taxYear, inflFactor, i);
-    const stateIdx = idxFor(inflHist, inflBase, 2026, inflFactor, i);
     const healthIdx = idxFor(healthHist, healthInflBase, taxYear, healthInflFactor, i);
     const fplAnchor = getTaxTable(taxYear).acaFplYear + 1;
-    const fplIdx = idxFor(inflHist, inflBase, Math.min(fplAnchor, LATEST_TAX_YEAR), inflFactor, i);
+    const fplIdx = idxFor(inflHist, inflBase, Math.min(fplAnchor, getLatestTaxYear()), inflFactor, i);
     const tbl = getTaxTable(taxYear);
 
     // Spousal rollover at first death: survivor treats the decedent's IRA/Roth as their own
@@ -374,7 +375,8 @@ export function runProjection(plan, options = {}) {
     const isRetired = (!pAlive || pAge >= pRetAge) && (!sAlive || sAge >= sRetAge);
     const yearsInRet = Math.max(0, pAge - pRetAge);
     const activeState = isRetired ? (hh.retirementState || hh.state) : hh.state;
-    const stInfo = getStateInfo(activeState);
+    const stInfo = getStateInfo(activeState, taxYear);
+    const stateIdx = idxFor(inflHist, inflBase, getStateScheduleBaseYear(taxYear, activeState), inflFactor, i);
 
     // Owner meta for 59½ / Rule of 55 / 72(t)
     const ownerMeta = {
@@ -1556,15 +1558,27 @@ export function runProjection(plan, options = {}) {
     totalRentalEquity: 0,
     endNetWorth: 0,
     state: hh.retirementState || hh.state,
-    year: BASE_YEAR,
+    year: startYear,
+    taxYear: getTaxTableYear(startYear),
   };
 
   // Estate taxes at second death: federal 40% above the (portable) exemption, plus state estate/inheritance tax
-  const exemptionPerPerson = 15000000 * idxFor(inflHist, inflBase, 2026, last.inflFactor, rows.length - 1);
+  const lastTaxYear = last.taxYear || getTaxTableYear(last.year ?? startYear);
+  const lastTbl = getTaxTable(lastTaxYear);
+  const exemptionPerPerson =
+    (Number(lastTbl?.estateExemptionPerPerson) || 15000000) *
+    idxFor(inflHist, inflBase, lastTaxYear, last.inflFactor, Math.max(0, rows.length - 1));
   const fedExemption = exemptionPerPerson * (hasSpouse ? 2 : 1);
   const grossEstate = Math.max(0, last.endNetWorth);
   const federalEstateTax = Math.max(0, grossEstate - fedExemption) * 0.4;
-  const stateEstateTax = calcStateEstateTax(last.state, grossEstate, last.inflFactor);
+  const stateEstateIdx = idxFor(
+    inflHist,
+    inflBase,
+    getStateScheduleBaseYear(lastTaxYear, last.state),
+    last.inflFactor,
+    Math.max(0, rows.length - 1)
+  );
+  const stateEstateTax = calcStateEstateTax(last.state, grossEstate, stateEstateIdx, lastTaxYear);
   const estateTaxTotal = federalEstateTax + stateEstateTax;
 
   // SECURE 2.0 10-Year Rule Heir After-Tax Inheritance Valuation
@@ -1588,8 +1602,8 @@ export function runProjection(plan, options = {}) {
       depletedAge,
       depletedSpouseAge,
       finalAge: last.age ?? pLon,
-      finalYear: last.year ?? BASE_YEAR,
-      baseYear: BASE_YEAR,
+      finalYear: last.year ?? startYear,
+      baseYear: startYear,
       projectionBasis: useMedianPath ? 'median' : 'average',
       totalShortfallReal: Math.round(totalShortfallReal),
       endingPortfolioNominal: Math.round(last.endSpendable),

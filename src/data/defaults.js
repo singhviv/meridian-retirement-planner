@@ -274,6 +274,7 @@ export function createDemoPlan() {
       acaBenchmark40Monthly: 625, // benchmark silver premium for a 40-year-old in your rating area ($/mo)
       ltcgHarvest: false, // harvest gains in the 0% LTCG bracket each year (resets basis tax-free)
       taxLawScenario: 'current', // 'current' (OBBBA permanent) | 'higher_rates' (brackets +3pts from 2030)
+      taxYearMode: 'auto', // 'auto' (detected calendar year) | '2026' | '2027' | ...
     },
     annuities: [], // SPIA / pension / TIPS-ladder income floors: { id, name, type, owner, annual, startAge, cola, survivorPct, purchasePrice, taxablePct }
     customReminders: [

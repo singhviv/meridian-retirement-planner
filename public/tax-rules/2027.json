@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "year": 2027,
+  "verifiedOn": "2026-12-25",
+  "sources": [
+    "IRS Rev. Proc. 2026-35 (2027 brackets, std deduction, LTCG, QCD)",
+    "CMS 2027 Medicare Parts B & D premiums fact sheet",
+    "IRS Rev. Proc. 2026-26 (2027 ACA applicable percentage)",
+    "HHS 2026 Poverty Guidelines (used for 2027 ACA coverage)",
+    "IRS 2027 retirement plan & HSA limits; SSA 2027 COLA fact sheet"
+  ],
+  "standardDeduction": { "mfj": 33200, "single": 16600 },
+  "agedAddOn": { "mfjPerSpouse": 1700, "single": 2100 },
+  "federalBrackets": {
+    "mfj": [
+      { "rate": 0.10, "max": 25600 },
+      { "rate": 0.12, "max": 104050 },
+      { "rate": 0.22, "max": 218250 },
+      { "rate": 0.24, "max": 416650 },
+      { "rate": 0.32, "max": 529100 },
+      { "rate": 0.35, "max": 793650 },
+      { "rate": 0.37, "max": null }
+    ],
+    "single": [
+      { "rate": 0.10, "max": 12800 },
+      { "rate": 0.12, "max": 52025 },
+      { "rate": 0.22, "max": 109125 },
+      { "rate": 0.24, "max": 208325 },
+      { "rate": 0.32, "max": 264550 },
+      { "rate": 0.35, "max": 661375 },
+      { "rate": 0.37, "max": null }
+    ]
+  },
+  "ltcgBrackets": {
+    "mfj": [
+      { "rate": 0.00, "max": 102100 },
+      { "rate": 0.15, "max": 633600 },
+      { "rate": 0.20, "max": null }
+    ],
+    "single": [
+      { "rate": 0.00, "max": 51050 },
+      { "rate": 0.15, "max": 563200 },
+      { "rate": 0.20, "max": null }
+    ]
+  },
+  "medicare": { "partBMonthly": 209.4, "partDMonthly": 52, "medigapMonthly": 228 },
+  "irmaa": {
+    "mfj": [
+      { "tier": 0, "max": 224000, "annualPerPerson": 0 },
+      { "tier": 1, "max": 282000, "annualPerPerson": 1189.2 },
+      { "tier": 2, "max": 354000, "annualPerPerson": 2989.2 },
+      { "tier": 3, "max": 424000, "annualPerPerson": 4788 },
+      { "tier": 4, "max": 750000, "annualPerPerson": 6586.8 },
+      { "tier": 5, "max": null, "annualPerPerson": 7185.6 }
+    ],
+    "single": [
+      { "tier": 0, "max": 112000, "annualPerPerson": 0 },
+      { "tier": 1, "max": 141000, "annualPerPerson": 1189.2 },
+      { "tier": 2, "max": 177000, "annualPerPerson": 2989.2 },
+      { "tier": 3, "max": 212000, "annualPerPerson": 4788 },
+      { "tier": 4, "max": 500000, "annualPerPerson": 6586.8 },
+      { "tier": 5, "max": null, "annualPerPerson": 7185.6 }
+    ]
+  },
+  "acaApplicablePct": [
+    { "from": 0, "to": 133, "start": 0.0215, "end": 0.0215 },
+    { "from": 133, "to": 150, "start": 0.0323, "end": 0.043 },
+    { "from": 150, "to": 200, "start": 0.043, "end": 0.0678 },
+    { "from": 200, "to": 250, "start": 0.0678, "end": 0.0866 },
+    { "from": 250, "to": 300, "start": 0.0866, "end": 0.1022 },
+    { "from": 300, "to": 400, "start": 0.1022, "end": 0.1022 }
+  ],
+  "acaFplYear": 2026,
+  "fpl": {
+    "2026": { "base": 15960, "perAdditionalPerson": 5680, "AK": { "base": 19950, "perAdditionalPerson": 7100 }, "HI": { "base": 18360, "perAdditionalPerson": 6530 } }
+  },
+  "qcdLimit": 114000,
+  "saltCap": { "cap": 40804, "phaseoutStart": 510050, "floor": 10000, "sunsetAfterYear": 2029, "postSunsetCap": 10000 },
+  "contributionLimits": {
+    "k401": 25500,
+    "k401CatchUp50": 8500,
+    "k401CatchUp6063": 11750,
+    "ira": 7500,
+    "iraCatchUp50": 1100,
+    "hsaSelf": 4500,
+    "hsaFamily": 9000,
+    "hsaCatchUp55": 1000,
+    "rothCatchUpWageThreshold": 155000
+  },
+  "ssEarningsTest": { "underFra": 25560, "fraYear": 67920 },
+  "estateExemptionPerPerson": 15500000,
+  "rules": {
+    "seniorBonus": {
+      "perPerson": 6000,
+      "firstYear": 2025,
+      "lastYear": 2028,
+      "phaseoutStart": { "mfj": 150000, "single": 75000 },
+      "phaseoutRate": 0.06
+    },
+    "acaEnhancedPtc": false,
+    "niit": { "mfj": 250000, "single": 200000, "rate": 0.038 },
+    "ssProvisional": {
+      "mfj": { "tier1": 32000, "tier2": 44000 },
+      "single": { "tier1": 25000, "tier2": 34000 }
+    },
+    "stateScheduleYear": 2026,
+    "stateOverrides": {}
+  }
+}

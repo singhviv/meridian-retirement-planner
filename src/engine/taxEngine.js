@@ -1,6 +1,7 @@
 import {
   BASE_YEAR,
   getTaxTable,
+  getTaxRulesForYear,
   getAcaFpl,
   NIIT_THRESHOLD,
   SS_PROVISIONAL_THRESHOLDS,
@@ -9,14 +10,15 @@ import {
 import { getStateInfo, getStateTaxSchedule, getStateRetirementExclusion } from '../data/stateData.js';
 
 // Convention used throughout this module:
-//   year      -> calendar tax year (selects the published table: 2026, 2027, later years use the latest table)
+//   year      -> calendar tax year (selects the published table: 2026, 2027, or dynamically loaded years)
 //   inflFactor-> indexing multiplier applied to that table's dollar thresholds
 //                (1.0 for any year that has a published table; >1 for years indexed beyond the latest table)
 
 // IRS Pub 915 Provisional Income Social Security Taxability (statutorily unindexed)
-export function calcTaxableSocialSecurity(ssGross, otherAgiExclSs, taxExemptInterest, filingStatus) {
+export function calcTaxableSocialSecurity(ssGross, otherAgiExclSs, taxExemptInterest, filingStatus, year = BASE_YEAR) {
   if (ssGross <= 0) return 0;
-  const { tier1, tier2 } = SS_PROVISIONAL_THRESHOLDS[filingStatus] || SS_PROVISIONAL_THRESHOLDS.mfj;
+  const tiers = getTaxRulesForYear(year)?.ssProvisional || SS_PROVISIONAL_THRESHOLDS;
+  const { tier1, tier2 } = tiers[filingStatus] || tiers.mfj;
   const provisional = otherAgiExclSs + taxExemptInterest + 0.5 * ssGross;
   if (provisional <= tier1) return 0;
   if (provisional <= tier2) {
@@ -41,9 +43,9 @@ export function getStandardDeduction(filingStatus, primaryAge, spouseAge, spouse
   return (base + senior) * inflFactor;
 }
 
-// OBBBA $6,000 per-person senior deduction (2025-2028), 6% MAGI phase-out, not indexed.
+// OBBBA $6,000 per-person senior deduction (2025-2028 by default, configurable per tax year), 6% MAGI phase-out.
 export function calcSeniorBonusDeduction({ filingStatus, primaryAge, spouseAge, spouseAlive, magi, year = BASE_YEAR }) {
-  const cfg = OBBBA_SENIOR_DEDUCTION;
+  const cfg = getTaxRulesForYear(year)?.seniorBonus || OBBBA_SENIOR_DEDUCTION;
   if (year < cfg.firstYear || year > cfg.lastYear) return 0;
   let eligible = primaryAge >= 65 ? 1 : 0;
   if (filingStatus === 'mfj' && spouseAlive && spouseAge >= 65) eligible += 1;
@@ -105,18 +107,20 @@ export function calcLtcgTax(ltcgIncome, taxableOrdinary, filingStatus, inflFacto
   return tax;
 }
 
-export function calcNiit(magi, netInvestmentIncome, filingStatus) {
-  const threshold = NIIT_THRESHOLD[filingStatus] || NIIT_THRESHOLD.mfj;
+export function calcNiit(magi, netInvestmentIncome, filingStatus, year = BASE_YEAR) {
+  const niitCfg = getTaxRulesForYear(year)?.niit || NIIT_THRESHOLD;
+  const threshold = niitCfg[filingStatus] || niitCfg.mfj;
   if (magi <= threshold || netInvestmentIncome <= 0) return 0;
-  return Math.min(netInvestmentIncome, magi - threshold) * NIIT_THRESHOLD.rate;
+  return Math.min(netInvestmentIncome, magi - threshold) * niitCfg.rate;
 }
 
-// Detailed progressive state tax engine (2026 schedules for CA, NY, NJ, OR, MN, HI, DC, MA, WA;
+// Detailed progressive state tax engine (2026+ schedules for CA, NY, NJ, OR, MN, HI, DC, MA, WA;
 // flat/exempt for others) + age-based retirement-income exclusions for states that have them.
 export function calcStateTaxDetailed({
   stateCode,
   filingStatus = 'mfj',
   inflFactor = 1,
+  year = BASE_YEAR,
   primaryAge = 50,
   spouseAge = 50,
   spouseAlive = false,
@@ -129,8 +133,8 @@ export function calcStateTaxDetailed({
   hsaAddBack = 0,
   federalAgi = 0,
 }) {
-  const st = getStateInfo(stateCode);
-  const sched = getStateTaxSchedule(stateCode);
+  const st = getStateInfo(stateCode, year);
+  const sched = getStateTaxSchedule(stateCode, year);
   const status = filingStatus === 'single' ? 'single' : 'mfj';
 
   // Washington: 0% ordinary income tax, 7% LTCG surtax above $270k (indexed)
@@ -163,7 +167,7 @@ export function calcStateTaxDetailed({
 
   // Generic age-based retirement-income exclusion (GA, CO, KY, DE, LA, MI, NJ, SC, VA, OK, etc.)
   let retirementExclusion = 0;
-  const rex = getStateRetirementExclusion(stateCode);
+  const rex = getStateRetirementExclusion(stateCode, year);
   if (rex && !(rex.agiLimit && federalAgi > rex.agiLimit[status] * (rex.indexed ? inflFactor : 1))) {
     const people = [primaryAge, status === 'mfj' && spouseAlive ? spouseAge : null].filter((a) => a != null);
     let perPersonCap = 0;
@@ -297,7 +301,7 @@ export function computeAnnualTaxes({
   federalRateBump = 0, // tax-law sunset/increase scenario: extra rate on ordinary income above the 10% bracket
 }) {
   const otherAgiExclSs = wagesAndOrdinary + iraAndRothConv + ltcgIncome;
-  const taxableSs = calcTaxableSocialSecurity(ssGross, otherAgiExclSs, taxExemptIncome, filingStatus);
+  const taxableSs = calcTaxableSocialSecurity(ssGross, otherAgiExclSs, taxExemptIncome, filingStatus, year);
   const agi = otherAgiExclSs + taxableSs;
   const magi = agi + taxExemptIncome; // IRMAA MAGI (AGI + tax-exempt interest)
   const acaMagi = magi + Math.max(0, ssGross - taxableSs); // ACA MAGI adds back non-taxable Social Security
@@ -318,11 +322,12 @@ export function computeAnnualTaxes({
     if (above > 0) fedOrd.marginalRate += federalRateBump;
   }
   const ltcgTax = calcLtcgTax(taxableLtcg, taxableOrdinary, filingStatus, inflFactor, year);
-  const niit = calcNiit(magi, ltcgIncome + Math.max(0, netInvestmentOrdinary), filingStatus);
+  const niit = calcNiit(magi, ltcgIncome + Math.max(0, netInvestmentOrdinary), filingStatus, year);
   const stateRes = calcStateTaxDetailed({
     stateCode,
     filingStatus,
     inflFactor: stateInflFactor ?? inflFactor,
+    year,
     primaryAge,
     spouseAge,
     spouseAlive,
@@ -566,9 +571,11 @@ export function calcAcaAnnualCost({
     return { premium: cobraFull, subsidy: 0, fpl, fpl400, fplPct, overCliff: false, householdSize: hhSize, benchmark: silverFull, applicablePct: null };
   }
 
-  // Post-2025 ACA Premium Tax Credit rules: hard 400% FPL cliff; applicable % interpolated within bands
-  const overCliff = magi > fpl400;
-  const pct = overCliff ? null : getAcaApplicablePct(fplPct, year);
+  // Post-2025 ACA Premium Tax Credit rules: hard 400% FPL cliff unless year pack enables acaEnhancedPtc
+  const acaEnhanced = !!getTaxRulesForYear(year)?.acaEnhancedPtc;
+  const overCliff = !acaEnhanced && magi > fpl400;
+  let pct = overCliff ? null : getAcaApplicablePct(fplPct, year);
+  if (acaEnhanced && pct == null) pct = 0.085;
   const maxContrib = pct == null ? Infinity : magi * pct;
 
   const benchmarkSubsidy = overCliff ? 0 : Math.max(0, silverFull - maxContrib);

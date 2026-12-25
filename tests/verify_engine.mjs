@@ -1,7 +1,17 @@
 import './_pinYear.mjs';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createDemoPlan, createBlankPlan, getEffectiveAccounts, getRentalNetCashFlow, migratePlanSchema, CUSTOM_BUCKET_PRESETS } from '../src/data/defaults.js';
-import { computeAnnualTaxes, calcIrmaa, computeRothHeadroom } from '../src/engine/taxEngine.js';
+import { computeAnnualTaxes, calcIrmaa, computeRothHeadroom, calcAcaAnnualCost, calcStateTaxDetailed } from '../src/engine/taxEngine.js';
+import { BUNDLED_TAX_PACKS } from '../src/data/taxYears/bundled.js';
+import {
+  validateTaxPack,
+  registerRuntimeTaxPack,
+  resolvePlanStartYear,
+  getSaltCapForYear,
+  getTaxTable,
+} from '../src/data/taxTables2026.js';
 import { buildSocialSecurityHeatmap, getSsAdjustmentFactor } from '../src/engine/socialSecurity.js';
 import { runProjection } from '../src/engine/simulation.js';
 import { runMonteCarlo, runHistoricalCrashStressTests, wilsonInterval, calibrateGompertzMode } from '../src/engine/monteCarlo.js';
@@ -419,4 +429,78 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.ok(rMiss.alternatives.length >= 3);
 }
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (18/18 suites)');
+// 19. Option B runtime tax-rule packs, JSON/bundled parity, ACA flags, state overrides & SALT sunset
+{
+  const taxDir = path.resolve(process.cwd(), 'public/tax-rules');
+  const idxJson = JSON.parse(fs.readFileSync(path.join(taxDir, 'index.json'), 'utf8'));
+  const idxYears = (idxJson.packs || []).map((p) => p.year);
+  assert.ok(idxYears.includes(2026) && idxYears.includes(2027), 'index.json lists 2026 & 2027');
+
+  for (const yr of [2026, 2027]) {
+    const rawJson = JSON.parse(fs.readFileSync(path.join(taxDir, `${yr}.json`), 'utf8'));
+    assert.deepEqual(rawJson, BUNDLED_TAX_PACKS[yr], `${yr}.json matches generated bundled.js`);
+    assert.equal(validateTaxPack(rawJson), null);
+  }
+
+  assert.equal(typeof validateTaxPack({ year: 2028 }), 'string');
+
+  // SALT cap: pre-sunset (2028) vs post-sunset (2030 > sunsetAfterYear 2029)
+  const salt28 = getSaltCapForYear(2028, 1);
+  const salt30 = getSaltCapForYear(2030, 1);
+  assert.equal(salt28.sunsetApplied, false);
+  assert.ok(salt28.cap >= 40000);
+  assert.equal(salt30.sunsetApplied, true);
+  assert.equal(salt30.cap, 10000);
+
+  // Synthetic 2028 runtime pack: enhanced ACA PTC (no 400% cliff) + FL/CA override
+  const base27 = JSON.parse(JSON.stringify(BUNDLED_TAX_PACKS[2027]));
+  base27.year = 2028;
+  base27.verifiedOn = '2028-01-01';
+  base27.standardDeduction = { mfj: 34200, single: 17100 };
+  base27.rules = {
+    ...base27.rules,
+    acaEnhancedPtc: true,
+    stateOverrides: {
+      stateSchedules: {
+        CA: {
+          brackets: {
+            single: [{ rate: 0.04, max: 50000 }, { rate: 0.09, max: null }],
+            mfj: [{ rate: 0.04, max: 100000 }, { rate: 0.09, max: null }],
+          },
+        },
+      },
+    },
+  };
+  const reg = registerRuntimeTaxPack(base27, { source: 'network', checkedAt: '2028-01-01T00:00:00Z' });
+  assert.equal(reg.year, 2028);
+  assert.equal(getTaxTable(2028).standardDeduction.mfj, 34200);
+
+  // ACA at 450% FPL: 2026 hits hard 400% cliff, 2028 enhanced PTC caps at 8.5% MAGI
+  const aca26 = calcAcaAnnualCost({
+    magi: 110000, householdSize: 2, adultsCovered: 2, adultAges: [60, 60],
+    bridgeType: 'aca_silver', benchmark40Monthly: 650, premiumIdx: 1, fplIdx: 1, year: 2026,
+  });
+  const aca28 = calcAcaAnnualCost({
+    magi: 110000, householdSize: 2, adultsCovered: 2, adultAges: [60, 60],
+    bridgeType: 'aca_silver', benchmark40Monthly: 650, premiumIdx: 1, fplIdx: 1, year: 2028,
+  });
+  assert.equal(aca26.overCliff, true);
+  assert.equal(aca28.overCliff, false);
+  assert.ok(aca28.premium < aca26.premium, 'enhanced ACA rule avoids 400% FPL cliff in 2028');
+
+  // State override active in 2028 vs default 2026
+  const st26 = calcStateTaxDetailed({ stateCode: 'CA', filingStatus: 'single', primaryAge: 50, ordinaryExclIraAndSs: 90000, year: 2026, inflFactor: 1 });
+  const st28 = calcStateTaxDetailed({ stateCode: 'CA', filingStatus: 'single', primaryAge: 50, ordinaryExclIraAndSs: 90000, year: 2028, inflFactor: 1 });
+  assert.ok(st26.tax > 0 && st28.tax > 0);
+  assert.notEqual(st28.tax, st26.tax, '2028 CA state override changes computed state tax');
+
+  // Explicit vs auto taxYearMode drives simulation start year
+  const p28 = createDemoPlan();
+  p28.strategy.taxYearMode = '2028';
+  assert.equal(resolvePlanStartYear(p28), 2028);
+  const proj28 = runProjection(p28);
+  assert.equal(proj28.summary.baseYear, 2028);
+  assert.equal(proj28.rows[0].year, 2028);
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (19/19 suites)');

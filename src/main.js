@@ -17,6 +17,7 @@ import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor } from './ui/choice
 import { esc, downloadTextFile } from './ui/format.js';
 import { computeMilestones } from './engine/milestones.js';
 import { searchOverviewAssistant } from './engine/assistantGuide.js';
+import { hydrateCachedTaxPacks, fetchRuntimeTaxPacks } from './data/taxPackLoader.js';
 import { createDemoPlan, CURRENT_SCHEMA_VERSION } from './data/defaults.js';
 import { PAGE_DEMO_LIST, GOAL_DEMO_LIST, ALL_DEMOS, getDemoVideoByKey, getDemoVideoForView } from './data/demoVideos.js';
 import { renderOverviewView } from './ui/views/overviewView.js';
@@ -47,12 +48,23 @@ function isLocalDemoCapture() {
 }
 
 function bootstrap() {
+  hydrateCachedTaxPacks();
   const store = new MeridianStore();
+  store.refreshTaxPacks = async (force = true) => {
+    const res = await fetchRuntimeTaxPacks({ force });
+    if (res.updated || force) {
+      store.invalidateMcAndEmit();
+    }
+    return res;
+  };
   initHoverHelp(store);
   initCalcHelp(store);
   initChoiceAdvisorGlobalListeners();
   setupChartTooltips();
   registerServiceWorker();
+  fetchRuntimeTaxPacks().then((res) => {
+    if (res.updated) store.invalidateMcAndEmit();
+  });
 
   const authGate = document.getElementById('auth-gate');
   const appShell = document.getElementById('app-shell');

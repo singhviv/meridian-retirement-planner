@@ -2,7 +2,7 @@ import { runProjection } from './simulation.js';
 import { runMonteCarlo, runHistoricalCrashStressTests } from './monteCarlo.js';
 import { getStateInfo } from '../data/stateData.js';
 import { getEffectiveAccounts } from '../data/defaults.js';
-import { getAgeFromDob, BASE_YEAR } from '../data/taxTables2026.js';
+import { getAgeFromDob, getTaxTable, resolvePlanStartYear } from '../data/taxTables2026.js';
 
 export const ROTH_POLICIES = [
   { id: 'none', name: 'No Conversions (Baseline)', short: 'No Conversions' },
@@ -117,7 +117,9 @@ export function analyzeRothTaxFundingStrategies(plan, rothCmp = null) {
   const cmp = rothCmp || compareRothPolicies(plan);
   const acc = getEffectiveAccounts(plan);
   const hh = plan.household;
-  const pAgeNow = getAgeFromDob(hh.primary.dob, BASE_YEAR);
+  const startYear = resolvePlanStartYear(plan);
+  const pAgeNow = getAgeFromDob(hh.primary.dob, startYear);
+  const stdDed = getTaxTable(startYear).standardDeduction;
   const startAge = Number(plan.strategy.rothStartAge) || Number(hh.primary.retireAge) || 60;
   const endAge = Math.max(startAge, Number(plan.strategy.rothEndAge) || 74);
   const activePolId = plan.strategy.rothPolicy === 'none' ? cmp.recommended.id : plan.strategy.rothPolicy;
@@ -266,7 +268,7 @@ export function analyzeRothTaxFundingStrategies(plan, rothCmp = null) {
       fit: 'Pairs with big conversion yrs',
       how: 'Donate highly appreciated brokerage shares to a Donor-Advised Fund (DAF) in a peak Roth conversion year to itemize a large deduction — and use Qualified Charitable Distributions (QCDs) at 70½+.',
       taxBenefit: 'Eliminates embedded capital gains on donated shares AND directly offsets ordinary income from the Roth conversion (lowering both tax and cash needed!).',
-      watchOut: 'Works best when bunched charitable deductions exceed the 2026 standard deduction ($32,200 MFJ / $16,100 Single).',
+      watchOut: `Works best when bunched charitable deductions exceed the ${startYear} standard deduction (${fmtCompactSimple(stdDed.mfj)} MFJ / ${fmtCompactSimple(stdDed.single)} Single).`,
     },
     {
       id: 'ira_withholding_bridge',
@@ -595,7 +597,7 @@ export function analyzeWidowTaxTrap(plan, baseProj) {
   if (!plan.household.includeSpouse) {
     return { applicable: false };
   }
-  const pAgeNow = getAgeFromDob(plan.household.primary.dob, BASE_YEAR);
+  const pAgeNow = getAgeFromDob(plan.household.primary.dob, resolvePlanStartYear(plan));
   const stressAge = Math.max(pAgeNow + 10, Math.min(78, (Number(plan.household.primary.retireAge) || 60) + 14));
   const widowProj = runProjection(plan, { widowAgeOverride: stressAge });
   const base = baseProj || runProjection(plan);

@@ -477,12 +477,12 @@ const CALC_CATALOG = {
     assumptions: 'CMAs assume forward nominal 7.8% stocks (σ16.5%), 4.4% bonds (σ6.2%), 3.2% cash (σ1.2%), and user CPI (2.5% default, σ1.3%). Dividends are assumed 100% qualified.',
   },
   'card-tax-rules': {
-    title: 'Tax, Early Access & 0% LTCG Harvesting',
+    title: 'Tax-Year Rules, Early Access & 0% LTCG Harvesting',
     category: 'IRS Rules & Harvesting',
-    source: 'simulation.js · taxEngine.js',
-    how: 'Early Access: 10% fed (+2.5% CA) penalty before age 59½ waives for Rule of 55 (if separated ≥55 from that 401k) or 72(t) SEPP (fixed annual pull for max(5 yrs, until 59½)). Roth Basis % splits initial Roth into withdrawable-anytime contributions vs earnings. Joint Split % assigns joint Pre-Tax/Roth across Primary/Spouse for RMD/59½ clocks. 0% LTCG Harvesting fills remaining room under the 0% LTCG ceiling minus taxableOrdinary & taxableLtcg (capped below IRMAA Tier 1 − buffer from 63; skipped during pre-65 ACA retirement years), stepping up brokerage basis and paying any state tax.',
-    why: 'Realizing gains in 0% federal LTCG years raises brokerage cost basis tax-free (wash-sale rules do not apply to gains), cutting future LTCG & NIIT without losing ACA subsidies.',
-    assumptions: 'Assumes brokerage has unrealized appreciation > $500 and ignores minor bid-ask/trading spreads.',
+    source: 'simulation.js · taxEngine.js · taxPackLoader.js',
+    how: 'Tax Year Selection: Defaults to Auto (uses your device calendar year, e.g. 2026 or 2027) and loads versioned IRS/CMS/HHS/state tax-rule packs from ./tax-rules/*.json (with bundled offline fallback). Early Access: 10% fed (+2.5% CA) penalty before age 59½ waives for Rule of 55 or 72(t) SEPP. Roth Basis % splits initial Roth into withdrawable-anytime contributions vs earnings. 0% LTCG Harvesting fills remaining room under the 0% LTCG ceiling minus taxableOrdinary & taxableLtcg (capped below IRMAA Tier 1 − buffer from 63; skipped during pre-65 ACA retirement years).',
+    why: 'Automatically transitions brackets, deductions, FPL, ACA subsidy rules, and state schedules when a new calendar year begins or when a new JSON tax pack is published, without sacrificing client-side privacy.',
+    assumptions: 'Years beyond the latest published JSON pack index brackets and deductions by cumulative CPI (while keeping statutory unindexed rules such as NIIT, SS provisional tiers, and SALT sunset after 2029 intact).',
   },
   'card-annuities': {
     title: 'Pensions, SPIAs & TIPS Ladder Math',
@@ -503,10 +503,10 @@ const CALC_CATALOG = {
   'card-limitations': {
     title: 'Published Tax Tables, Sources & Boundaries',
     category: 'Model Scope',
-    source: 'getTablesMeta() · taxTables2026.js',
-    how: 'Selects exact published IRS/CMS/HHS tables for 2026 and 2027 (rollover automatic on Jan 1 via BASE_YEAR), then indexes brackets, standard deduction, IRMAA, SALT, QCD, and FPL forward by cumulative CPI (while keeping NIIT, SS provisional tiers, OBBBA senior bonus, and CA $1M surtax unindexed).',
+    source: 'getTablesMeta() · taxTables2026.js · taxPackLoader.js',
+    how: 'Selects exact published IRS/CMS/HHS/state tax-rule packs for each available year (e.g., 2026 and 2027), rolling forward automatically on Jan 1 via Auto detection and checking ./tax-rules/index.json for newly published yearly JSON packs (cached locally for offline use). Later years index brackets, standard deduction, IRMAA, SALT, QCD, and FPL by cumulative CPI while preserving statutory unindexed thresholds (NIIT, SS provisional tiers, OBBBA senior bonus 2025–2028, SALT cap sunset after 2029, CA $1M surtax).',
     why: 'Explicitly separates statutory figures, historical data (Damodaran/BLS 1928–2025), modeled rules, and known simplifications so you never over-rely on an unmodeled edge case.',
-    assumptions: 'Not modeled: itemized deductions (SALT/mortgage/DAF), AMT, lot-level tax-loss harvesting, state-specific SS taxation nuance beyond exempt/taxable, city taxes, mid-year cash flow timing. 2027 federal estate exemption ($15.5M) unverified (engine indexes 2026 $15M by CPI).',
+    assumptions: 'Not modeled: itemized deductions (SALT/mortgage/DAF), AMT, lot-level tax-loss harvesting, state-specific SS taxation nuance beyond exempt/taxable, city taxes, mid-year cash flow timing. Future years beyond the latest loaded pack CPI-index published figures.',
   },
 
   // --- Plan Tabs & Sub-Cards ---

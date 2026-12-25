@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meridian-public-pwa-v2';
+const CACHE_NAME = 'meridian-public-pwa-v3';
 
 function scopeUrl(rel) {
   return new URL(rel, self.registration.scope).href;
@@ -12,6 +12,7 @@ self.addEventListener('install', (event) => {
     scopeUrl('./apple-touch-icon.png'),
     scopeUrl('./icon-192.png'),
     scopeUrl('./icon-512.png'),
+    scopeUrl('./tax-rules/index.json'),
   ];
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(coreAssets)).then(() => self.skipWaiting())
@@ -39,6 +40,23 @@ self.addEventListener('fetch', (event) => {
   // Never intercept range requests, large demo MP4 streams, or Firebase auth helper paths
   if (request.headers.has('range')) return;
   if (url.pathname.includes('/demos/') || url.pathname.includes('/__/auth/')) return;
+
+  // Runtime tax-rule JSON packs: network-first so newly published IRS/CMS years load immediately online,
+  // with seamless offline cache fallback.
+  if (url.pathname.includes('/tax-rules/')) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
 
   // HTML / navigation: network-first with cached app root fallback
   if (request.mode === 'navigate' || url.pathname === scopePath || url.pathname === `${scopePath}index.html`) {

@@ -4,6 +4,7 @@ import { runHistoricalCrashStressTests } from '../../engine/monteCarlo.js';
 import { analyzeWidowTaxTrap, ROTH_POLICIES, DRAWDOWN_ORDERS, SPENDING_POLICIES } from '../../engine/optimizers.js';
 import { getOperatingExpenseTotal, resolveWithdrawalConfig } from '../../data/defaults.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
+import { resolvePlanStartYear } from '../../data/taxTables2026.js';
 import { ASSISTANT_QUICK_CHIPS } from '../../engine/assistantGuide.js';
 import {
   captureAdvisorSnapshot,
@@ -75,7 +76,7 @@ export function renderOverviewView(root, store) {
     <div class="view-header">
       <div>
         <h1 class="view-title">Retirement Overview</h1>
-        <p class="view-subtitle">Live 500-trial Monte Carlo forecast, historical crash stress tests, and quick what-if levers (${dm === 'today' ? "Today's $" : "Future $"}).</p>
+        <p class="view-subtitle">Live 500-trial Monte Carlo forecast (${resolvePlanStartYear(plan)} tax rules), historical crash stress tests, and quick what-if levers (${dm === 'today' ? "Today's $" : "Future $"}).</p>
       </div>
       <div class="btn-row">
         <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
