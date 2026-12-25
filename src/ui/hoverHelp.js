@@ -370,6 +370,15 @@ const HELP_CATALOG = {
     basis: 'initHoverHelp() · hoverHelp.js',
     demoKey: 'overview',
   },
+  'topbar-calchelp': {
+    title: 'Calculation Help Mode (Formulas & Assumptions)',
+    category: 'Transparency',
+    tldr: 'Toggle interactive formula inspection across every calculation in the app (shortcut: press c).',
+    meaning: 'Point at any KPI, chart, tax table, Roth strategy, guardrail, slider, or input marked with fx to see exact math steps with your live numbers, why it is modeled that way, and assumptions made.',
+    rules: 'Automatically pauses Hover Help while active so tooltips never overlap.',
+    basis: 'initCalcHelp() · calcHelp.js',
+    demoKey: 'overview',
+  },
   'topbar-backup': {
     title: 'Save / Load JSON Backup',
     category: 'Portability',

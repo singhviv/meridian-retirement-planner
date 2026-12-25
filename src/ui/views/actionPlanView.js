@@ -59,7 +59,7 @@ export function renderActionPlanView(root, store) {
           </li>`).join('')}</ol>` : '<p class="muted-sm">Nothing time-sensitive this year — keep saving and revisit after any big change.</p>'}
       </div>
 
-      <div class="card">
+      <div class="card" data-calc="card-tax-snapshot">
         <div class="card-header"><div><h2 class="card-title">${ap?.year ?? ''} tax snapshot</h2>
         <p class="card-subtitle">Projected with the ${esc(String(ap?.taxYear ?? ''))} tables.</p></div></div>
         <table class="data-table compact">
@@ -79,7 +79,7 @@ export function renderActionPlanView(root, store) {
     </div>
 
     <div class="grid-2">
-      <div class="card no-print" data-help="card-versions">
+      <div class="card no-print" data-help="card-versions" data-no-calc>
         <div class="card-header"><div>
           <h2 class="card-title">Plan version history <span class="hh-q">?</span></h2>
           <p class="card-subtitle">Auto-snapshot before edits (every 12 h) plus manual saves, stored in this browser. Compare any version to see what moved your results.</p>

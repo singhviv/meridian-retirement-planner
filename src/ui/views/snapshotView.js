@@ -35,7 +35,7 @@ export function renderSnapshotBody(container, store) {
         <h2 class="serif-title" style="font-size:24px">${esc(sc?.name || 'Base Retirement Plan')} — Executive Snapshot</h2>
         <p class="muted-sm">${esc(names)} · State: ${esc(hh.state)}${hh.retirementState !== hh.state ? ` → ${esc(hh.retirementState)}` : ''} · Basis: ${dm === 'today' ? "Today's $" : "Future $"} · Generated ${new Date().toLocaleDateString()}</p>
       </div>
-      <div class="snapshot-readiness">
+      <div class="snapshot-readiness" data-calc="kpi-success">
         <div class="muted-sm">Monte Carlo Readiness</div>
         <div class="big-pct">${mc.successRate}%</div>
         ${mc.successCi95 ? `<div class="muted-sm">95% CI ${mc.successCi95[0]}–${mc.successCi95[1]}%</div>` : ''}
@@ -43,22 +43,22 @@ export function renderSnapshotBody(container, store) {
     </div>
 
     <div class="grid-4">
-      <div class="kpi-card">
+      <div class="kpi-card" data-calc="snap-investable">
         <div class="kpi-label">Investable Portfolio Today</div>
         <div class="kpi-value">${esc(fmtCompact(eff.totalInvestable))}</div>
         <div class="kpi-sub">Real Estate Eq: ${esc(fmtCompact(realEstateEq))}</div>
       </div>
-      <div class="kpi-card">
+      <div class="kpi-card" data-calc="kpi-ending">
         <div class="kpi-label">Median Ending Portfolio</div>
         <div class="kpi-value">${esc(fmtCompact(displayAmount(mc.medianEndingReal, inflEnd, dm)))}</div>
         <div class="kpi-sub">P10 Stress: ${esc(fmtCompact(displayAmount(mc.p10EndingReal, inflEnd, dm)))}</div>
       </div>
-      <div class="kpi-card">
+      <div class="kpi-card" data-calc="kpi-taxes">
         <div class="kpi-label">Lifetime Taxes + IRMAA</div>
         <div class="kpi-value">${esc(fmtCompact((dm === "today" ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal)))}</div>
         <div class="kpi-sub">IRMAA: ${esc(fmtCompact(sum.lifetimeIrmaaReal))} (${sum.irmaaYears} yrs)</div>
       </div>
-      <div class="kpi-card">
+      <div class="kpi-card" data-calc="kpi-legacy">
         <div class="kpi-label">Heir After-Tax Legacy</div>
         <div class="kpi-value good">${esc(fmtCompact(displayAmount(mc.medianHeirLegacyReal ?? sum.heirAfterTaxReal, inflEnd, dm)))}</div>
         <div class="kpi-sub">${sum.heirTaxFreeSharePct}% tax-free (SECURE 2.0)</div>
@@ -66,7 +66,7 @@ export function renderSnapshotBody(container, store) {
     </div>
 
     <div class="grid-2">
-      <div class="card">
+      <div class="card" data-calc="plan-accounts">
         <h3 class="card-title" style="margin-bottom:10px">Current Tax Bucket Breakdown${plan.accounts?.snapshotDate ? ` <span class="muted-sm" style="font-weight:500">(As of ${esc(plan.accounts.snapshotDate)})</span>` : ''}</h3>
         <div class="snapshot-kv-row"><span>Pre-Tax (401k / IRA)</span><strong class="num">${esc(fmtMoney(eff.preTax))}</strong></div>
         <div class="snapshot-kv-row"><span>Tax-Free (Roth)</span><strong class="num" style="color:var(--accent)">${esc(fmtMoney(eff.roth))}</strong></div>
@@ -82,7 +82,7 @@ export function renderSnapshotBody(container, store) {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" data-calc="snap-recs">
         <h3 class="card-title" style="margin-bottom:10px">Core Strategic Recommendations</h3>
         <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.6">
           <li><strong>Roth Conversions:</strong> ${esc(rothCmp.recommended.name)} (pay conversion tax from Brokerage for +${esc(fmtCompact(Math.max(0, rothCmp.fundingComparison.brokerageAdvantageReal)))} heir advantage).</li>
@@ -93,7 +93,7 @@ export function renderSnapshotBody(container, store) {
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:0">
+    <div class="card" data-calc="card-milestones" style="margin-bottom:0">
       <h3 class="card-title" style="margin-bottom:8px">Next 5 Critical Action Dates</h3>
       <div class="table-wrap">
         <table class="data-table">

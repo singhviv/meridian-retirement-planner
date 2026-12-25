@@ -68,6 +68,12 @@ export class MeridianStore {
     this.dollarMode = 'today';
     this.theme = 'light';
     this.hoverHelp = false;
+    try {
+      this.calcHelp = localStorage.getItem('meridian_calc_help') === '1';
+      if (this.calcHelp) this.hoverHelp = false;
+    } catch {
+      this.calcHelp = false;
+    }
     this.activeView = 'overview';
     this.activePlanTab = 'household';
     this.activeDemoTab = 'goals';
@@ -608,8 +614,22 @@ export class MeridianStore {
 
   toggleHoverHelp() {
     this.hoverHelp = !this.hoverHelp;
+    if (this.hoverHelp && this.calcHelp) {
+      this.calcHelp = false;
+      try { localStorage.setItem('meridian_calc_help', '0'); } catch {}
+    }
     this.emit();
     this.saveUserSettings().catch(() => {});
+  }
+
+  toggleCalcHelp() {
+    this.calcHelp = !this.calcHelp;
+    try { localStorage.setItem('meridian_calc_help', this.calcHelp ? '1' : '0'); } catch {}
+    if (this.calcHelp && this.hoverHelp) {
+      this.hoverHelp = false;
+      this.saveUserSettings().catch(() => {});
+    }
+    this.emit();
   }
 
   setActiveView(view) {

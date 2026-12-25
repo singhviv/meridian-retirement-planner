@@ -152,7 +152,7 @@ export function renderCashFlowView(root, store) {
       ${renderStackedCashFlowChart(rows, dm, chartOpts)}
     </div>
 
-    <div class="card">
+    <div class="card" data-calc="card-cf-ledger">
       <div class="card-header">
         <div>
           <h2 class="card-title">Year-by-Year Tax &amp; Cash-Flow Ledger (${dm === 'today' ? "Today's $" : "Future $"})</h2>

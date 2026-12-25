@@ -9,6 +9,7 @@ import {
 } from './firebase.js';
 import { MeridianStore } from './ui/state.js';
 import { initHoverHelp } from './ui/hoverHelp.js';
+import { initCalcHelp } from './ui/calcHelp.js';
 import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor } from './ui/choiceAdvisor.js';
 import { esc, downloadTextFile } from './ui/format.js';
 import { computeMilestones } from './engine/milestones.js';
@@ -44,6 +45,7 @@ function isLocalDemoCapture() {
 function bootstrap() {
   const store = new MeridianStore();
   initHoverHelp(store);
+  initCalcHelp(store);
   initChoiceAdvisorGlobalListeners();
   setupChartTooltips();
   registerServiceWorker();
@@ -168,8 +170,16 @@ function bootstrap() {
   document.getElementById('btn-turn-off-help')?.addEventListener('click', () => {
     if (store.hoverHelp) store.toggleHoverHelp();
   });
+  document.getElementById('btn-calc-help')?.addEventListener('click', () => store.toggleCalcHelp());
+  document.getElementById('btn-turn-off-calc-help')?.addEventListener('click', () => {
+    if (store.calcHelp) store.toggleCalcHelp();
+  });
   document.getElementById('mobile-toggle-help')?.addEventListener('click', () => {
     store.toggleHoverHelp();
+    document.getElementById('mobile-drawer').hidden = true;
+  });
+  document.getElementById('mobile-toggle-calc-help')?.addEventListener('click', () => {
+    store.toggleCalcHelp();
     document.getElementById('mobile-drawer').hidden = true;
   });
   document.getElementById('save-status')?.addEventListener('click', () => {
@@ -504,6 +514,20 @@ function renderApp(store) {
     const hhCard = document.getElementById('hover-help-card');
     if (hhCard) hhCard.hidden = true;
     document.querySelectorAll('.hh-hovered').forEach((el) => el.classList.remove('hh-hovered'));
+  }
+
+  // Calculation Help body flag, toggle button, & active banner
+  document.body.classList.toggle('calc-help-on', Boolean(store.calcHelp));
+  const chBtn = document.getElementById('btn-calc-help');
+  const chLbl = document.getElementById('calc-help-label');
+  const chBanner = document.getElementById('calc-help-banner');
+  if (chBtn) chBtn.classList.toggle('active', Boolean(store.calcHelp));
+  if (chLbl) chLbl.textContent = store.calcHelp ? 'Calculation Help: ON' : 'Calculation Help: OFF';
+  if (chBanner) chBanner.hidden = !store.calcHelp;
+  if (!store.calcHelp) {
+    const chCard = document.getElementById('calc-help-card');
+    if (chCard) chCard.hidden = true;
+    document.querySelectorAll('.ch-hovered').forEach((el) => el.classList.remove('ch-hovered'));
   }
 
   // Scenario selector

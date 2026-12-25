@@ -116,10 +116,10 @@ export function renderMedicareLtcView(root, store) {
       </div>
 
       <div class="grid-4">
-        <div class="kpi-card"><div class="kpi-label">Private Nursing Home (${esc(ltc.stateName)})</div><div class="kpi-value">${esc(fmtMoney(ltc.nursingCost))}/yr</div><div class="kpi-sub">3-Yr Total: ${esc(fmtCompact(ltc.threeYearNursingTotal))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Assisted Living Median</div><div class="kpi-value">${esc(fmtMoney(ltc.assistedCost))}/yr</div><div class="kpi-sub">2026 state-adjusted</div></div>
-        <div class="kpi-card"><div class="kpi-label">In-Home Health Aide</div><div class="kpi-value">${esc(fmtMoney(ltc.homeAideCost))}/yr</div><div class="kpi-sub">44 hrs/wk median</div></div>
-        <div class="kpi-card"><div class="kpi-label">3-Year Care Shock Survival</div><div class="kpi-value ${ltc.survivesShock ? 'good' : 'bad'}">${ltc.survivesShock ? 'Survives' : 'At Risk'}</div><div class="kpi-sub">Ending under shock: ${esc(fmtCompact(ltc.shockEndingReal))}</div></div>
+        <div class="kpi-card" data-calc="kpi-ltc-nursing"><div class="kpi-label">Private Nursing Home (${esc(ltc.stateName)})</div><div class="kpi-value">${esc(fmtMoney(ltc.nursingCost))}/yr</div><div class="kpi-sub">3-Yr Total: ${esc(fmtCompact(ltc.threeYearNursingTotal))}</div></div>
+        <div class="kpi-card" data-calc="kpi-ltc-assisted"><div class="kpi-label">Assisted Living Median</div><div class="kpi-value">${esc(fmtMoney(ltc.assistedCost))}/yr</div><div class="kpi-sub">2026 state-adjusted</div></div>
+        <div class="kpi-card" data-calc="kpi-ltc-aide"><div class="kpi-label">In-Home Health Aide</div><div class="kpi-value">${esc(fmtMoney(ltc.homeAideCost))}/yr</div><div class="kpi-sub">44 hrs/wk median</div></div>
+        <div class="kpi-card" data-calc="kpi-ltc-survival"><div class="kpi-label">3-Year Care Shock Survival</div><div class="kpi-value ${ltc.survivesShock ? 'good' : 'bad'}">${ltc.survivesShock ? 'Survives' : 'At Risk'}</div><div class="kpi-sub">Ending under shock: ${esc(fmtCompact(ltc.shockEndingReal))}</div></div>
       </div>
 
       <div class="strategy-grid">

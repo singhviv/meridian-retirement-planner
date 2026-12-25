@@ -135,7 +135,7 @@
         </button>
 
         <div class="nav-group-label">LEARN &amp; GUIDED GOALS</div>
-        <button class="nav-item" data-view="demos" data-help="nav-demos" type="button">
+        <button class="nav-item" data-view="demos" data-help="nav-demos" data-no-calc type="button">
           <span class="nav-icon">🎯</span><span>Guided Demos</span><span class="hh-q" aria-hidden="true">?</span>
         </button>
       </nav>
@@ -158,28 +158,33 @@
     <div class="main-column">
       <header class="topbar">
         <div class="topbar-left">
-          <select id="scenario-select" class="scenario-select" aria-label="Active scenario" data-help="topbar-scenario"></select>
+          <select id="scenario-select" class="scenario-select" aria-label="Active scenario" data-help="topbar-scenario" data-no-calc></select>
           
           <span id="role-pill" class="badge badge-blue" hidden></span>
           <span id="demo-pill" class="badge badge-amber" hidden>Demo Household</span>
         </div>
 
         <div class="topbar-right">
-          <span id="save-status" class="save-pill" data-help="topbar-save">Auto-saved</span>
+          <span id="save-status" class="save-pill" data-help="topbar-save" data-no-calc>Auto-saved</span>
 
           <div class="segmented" role="group" aria-label="Dollar display mode" data-help="topbar-dollars">
             <button type="button" class="seg-btn active" data-dollar="today">Today's $</button>
             <button type="button" class="seg-btn" data-dollar="future">Future $</button>
           </div>
 
-          <button type="button" id="btn-hover-help" class="btn btn-sm btn-ghost hover-help-toggle" data-help="topbar-hoverhelp" title="Toggle 5-Layer Hover Help (?)">
+          <button type="button" id="btn-hover-help" class="btn btn-sm btn-ghost hover-help-toggle" data-help="topbar-hoverhelp" data-no-calc title="Toggle 5-Layer Hover Help (?)">
             <span class="hh-bulb" aria-hidden="true">💡</span>
             <span id="hover-help-label">Hover Help: OFF</span>
           </button>
 
-          <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary" data-help="topbar-backup">Save / Load</button>
+          <button type="button" id="btn-calc-help" class="btn btn-sm btn-ghost calc-help-toggle" data-help="topbar-calchelp" data-no-calc title="Toggle Calculation Help (c) — inspect formulas, rationale &amp; assumptions">
+            <span class="hh-bulb" aria-hidden="true">🧮</span>
+            <span id="calc-help-label">Calculation Help: OFF</span>
+          </button>
+
+          <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary" data-help="topbar-backup" data-no-calc>Save / Load</button>
           <button type="button" id="btn-snapshot" class="btn btn-sm btn-secondary" data-help="topbar-snapshot">Snapshot</button>
-          <button type="button" id="btn-theme" class="btn btn-sm btn-icon" data-help="topbar-theme" aria-label="Toggle color theme" title="Toggle light/dark mode">◐</button>
+          <button type="button" id="btn-theme" class="btn btn-sm btn-icon" data-help="topbar-theme" data-no-calc aria-label="Toggle color theme" title="Toggle light/dark mode">◐</button>
         </div>
       </header>
 
@@ -195,6 +200,15 @@
           <span><strong>Hover Help Mode Active:</strong> Move your cursor over any <strong>KPI Card, Section Header, Input Tab, Form Field, Topbar Control, Sidebar Item,</strong> or <span class="hh-key-pill">?</span> badge for 5-layer financial explainability (demo links inside tooltips are clickable · press <span class="hh-key-pill">?</span> anytime to toggle).</span>
         </div>
         <button type="button" class="btn btn-xs btn-secondary" id="btn-turn-off-help">Turn Off Hover Help</button>
+      </div>
+
+      <!-- Calculation Help Mode Active Banner -->
+      <div id="calc-help-banner" class="calc-help-banner" hidden>
+        <div class="hh-banner-text">
+          <span aria-hidden="true">🧮</span>
+          <span><strong>Calculation Help Mode Active:</strong> Point over any <strong>KPI, Chart, Table, Guardrail, Tax/Roth/SS/Medicare Card, Slider, or Input</strong> marked with <span class="ch-fx-pill">fx</span> to inspect <strong>how it is calculated</strong> (with your live numbers), <strong>why</strong>, and <strong>assumptions made</strong> (press <span class="hh-key-pill">c</span> anytime to toggle).</span>
+        </div>
+        <button type="button" class="btn btn-xs btn-secondary" id="btn-turn-off-calc-help">Turn Off Calculation Help</button>
       </div>
 
       <div id="demo-banner" class="demo-banner" hidden>
@@ -238,6 +252,7 @@
         <button class="btn btn-secondary" data-mobile-view="demos" type="button">🎯 Guided Demos</button>
         
         <button class="btn btn-secondary" id="mobile-toggle-help" type="button">💡 Toggle Hover Help</button>
+        <button class="btn btn-secondary" id="mobile-toggle-calc-help" type="button">🧮 Toggle Calculation Help</button>
         <button class="btn btn-secondary" id="mobile-snapshot" type="button">⎙ 1-Page Snapshot</button>
         <button class="btn btn-secondary" id="mobile-backup" type="button">↓ Save / Load JSON</button>
         
@@ -319,6 +334,9 @@
 
   <!-- 5-Layer Hover Help Popover -->
   <div id="hover-help-card" class="hover-help-card" hidden role="tooltip"></div>
+
+  <!-- Calculation Methodology Popover -->
+  <div id="calc-help-card" class="calc-help-card" hidden role="tooltip"></div>
 
   <!-- Live Choice Trade-Offs (Pros & Cons) Advisor Popup -->
   <div id="choice-advisor-card" class="choice-advisor-card" hidden role="status" aria-live="polite"></div>

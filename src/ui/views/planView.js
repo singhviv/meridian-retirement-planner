@@ -89,7 +89,7 @@ function renderHouseholdTab(plan) {
     ).join('');
 
   return `
-    <div class="card">
+    <div class="card" data-calc="plan-location">
       <div class="card-header">
         <div>
           <h2 class="card-title">Location &amp; Filing Status</h2>
@@ -129,7 +129,7 @@ function renderHouseholdTab(plan) {
     </div>
 
     <div class="grid-2">
-      <div class="card">
+      <div class="card" data-calc="plan-person">
         <div class="card-header">
           <div>
             <h2 class="card-title">Primary Person (${esc(hh.primary.name)})</h2>
@@ -144,7 +144,7 @@ function renderHouseholdTab(plan) {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" data-calc="plan-person">
         <div class="card-header">
           <div>
             <h2 class="card-title">Spouse / Partner ${hh.includeSpouse ? `(${esc(hh.spouse.name)})` : ''}</h2>
@@ -167,7 +167,7 @@ function renderHouseholdTab(plan) {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-calc="plan-dependents">
       <div class="card-header">
         <div>
           <h2 class="card-title">Dependents</h2>
@@ -211,7 +211,7 @@ function renderIncomeTab(plan) {
   const sSsYr = hh.includeSpouse ? getAnnualSsBenefit(hh.spouse.ssFraMonthly, hh.spouse.ssClaimAge) : 0;
 
   return `
-    <div class="card">
+    <div class="card" data-calc="plan-rental-income">
       <div class="card-header">
         <div>
           <h2 class="card-title">Synced Rental Property Income</h2>
@@ -247,7 +247,7 @@ function renderIncomeTab(plan) {
       }
     </div>
 
-    <div class="card">
+    <div class="card" data-calc="plan-passive-income">
       <div class="card-header">
         <div>
           <h2 class="card-title">Other Passive &amp; Retirement Income Streams</h2>
@@ -290,7 +290,7 @@ function renderIncomeTab(plan) {
     </div>
 
     <div class="grid-2">
-      <div class="card">
+      <div class="card" data-calc="plan-salary-ss">
         <div class="card-header">
           <div>
             <h2 class="card-title">${esc(hh.primary.name)}: Salary, Savings &amp; Social Security</h2>
@@ -312,7 +312,7 @@ function renderIncomeTab(plan) {
       ${
         hh.includeSpouse
           ? `
-          <div class="card">
+          <div class="card" data-calc="plan-salary-ss">
             <div class="card-header">
               <div>
                 <h2 class="card-title">${esc(hh.spouse.name)}: Salary, Savings &amp; Social Security</h2>
@@ -364,7 +364,7 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-calc="plan-expenses">
       <div class="card-header">
         <div>
           <h2 class="card-title">Retirement Expense Buckets (Today's Dollars)</h2>
@@ -428,7 +428,7 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
     </div>
 
     <div class="grid-2">
-      <div class="card">
+      <div class="card" data-calc="plan-smile">
         <div class="card-header">
           <div>
             <h2 class="card-title">How Spending Trends With Age ("Spending Smile")</h2>
@@ -466,7 +466,7 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" data-calc="plan-onetime">
         <div class="card-header">
           <div>
             <h2 class="card-title">Lump-Sum &amp; Multi-Year Milestones</h2>
@@ -524,7 +524,7 @@ function renderAccountsTab(plan, eff) {
   const ownerLabels = new Map(ownerOpts.map((o) => [o.value, o.label]));
 
   return `
-    <div class="card">
+    <div class="card" data-calc="plan-accounts">
       <div class="card-header">
         <div>
           <h2 class="card-title">Investment Buckets by Tax Treatment</h2>
@@ -661,7 +661,7 @@ function renderAccountsTab(plan, eff) {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-calc="plan-mix">
       <div class="card-header">
         <div>
           <h2 class="card-title">Portfolio Allocation, Duration &amp; 5-Year Bond Tent</h2>
@@ -703,7 +703,7 @@ function renderRealEstateTab(plan) {
   const totNetPost = rentals.reduce((s, r) => s + getRentalNetCashFlow(r, BASE_YEAR).netPostPayoff, 0);
 
   return `
-    <div class="card">
+    <div class="card" data-calc="plan-primary-home">
       <div class="card-header">
         <div>
           <h2 class="card-title">Primary Residence</h2>
@@ -763,13 +763,13 @@ function renderRealEstateTab(plan) {
     </div>
 
     <div class="grid-4">
-      <div class="kpi-card"><div class="kpi-label">Rental Market Value</div><div class="kpi-value">${esc(fmtCompact(totRentVal))}</div><div class="kpi-sub">${rentals.length} rental propert${rentals.length === 1 ? 'y' : 'ies'}</div></div>
-      <div class="kpi-card"><div class="kpi-label">Total Rental Equity</div><div class="kpi-value good">${esc(fmtCompact(totRentEq))}</div><div class="kpi-sub">Market value minus debt</div></div>
-      <div class="kpi-card"><div class="kpi-label">Current Net Rent / Yr</div><div class="kpi-value ${totNetNow >= 0 ? 'good' : 'bad'}">${esc(fmtMoney(totNetNow))}</div><div class="kpi-sub">Gross rent − OpEx − P&amp;I</div></div>
-      <div class="kpi-card"><div class="kpi-label">Post-Payoff Net Rent / Yr</div><div class="kpi-value good">${esc(fmtMoney(totNetPost))}</div><div class="kpi-sub">Once rental mortgages pay off</div></div>
+      <div class="kpi-card" data-calc="kpi-rental-value"><div class="kpi-label">Rental Market Value</div><div class="kpi-value">${esc(fmtCompact(totRentVal))}</div><div class="kpi-sub">${rentals.length} rental propert${rentals.length === 1 ? 'y' : 'ies'}</div></div>
+      <div class="kpi-card" data-calc="kpi-rental-equity"><div class="kpi-label">Total Rental Equity</div><div class="kpi-value good">${esc(fmtCompact(totRentEq))}</div><div class="kpi-sub">Market value minus debt</div></div>
+      <div class="kpi-card" data-calc="kpi-rental-net"><div class="kpi-label">Current Net Rent / Yr</div><div class="kpi-value ${totNetNow >= 0 ? 'good' : 'bad'}">${esc(fmtMoney(totNetNow))}</div><div class="kpi-sub">Gross rent − OpEx − P&amp;I</div></div>
+      <div class="kpi-card" data-calc="kpi-rental-postpayoff"><div class="kpi-label">Post-Payoff Net Rent / Yr</div><div class="kpi-value good">${esc(fmtMoney(totNetPost))}</div><div class="kpi-sub">Once rental mortgages pay off</div></div>
     </div>
 
-    <div class="card">
+    <div class="card" data-calc="plan-rentals">
       <div class="card-header">
         <div>
           <h2 class="card-title">Rental Properties Portfolio</h2>

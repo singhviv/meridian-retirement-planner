@@ -82,7 +82,7 @@ export function renderGoalsDemosView(root, store) {
 
 function renderGoalsSubtab(selectedGoal, store) {
   return `
-    <div class="card goal-selector-card" data-help="card-goal-demos">
+    <div class="card goal-selector-card" data-help="card-goal-demos" data-no-calc>
       <div class="goal-selector-top">
         <div class="goal-selector-picker">
           <label class="field-label" for="goal-demo-select">Select a Retirement Planning Goal</label>

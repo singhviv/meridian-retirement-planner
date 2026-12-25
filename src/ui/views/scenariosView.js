@@ -61,7 +61,7 @@ export function renderScenariosView(root, store) {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-calc="card-sc-templates">
       <div class="card-header" style="margin-bottom:10px">
         <div>
           <h2 class="card-title">1-Click "What-If" Scenario Templates</h2>
@@ -105,7 +105,7 @@ export function renderScenariosView(root, store) {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-calc="card-sc-compare">
       <div class="card-header">
         <div>
           <h2 class="card-title">Saved Scenarios Comparison (${dm === 'today' ? "Today's Dollars" : "Future Dollars"})</h2>

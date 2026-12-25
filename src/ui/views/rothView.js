@@ -112,7 +112,7 @@ export function renderRothView(root, store) {
         </label>
       </div>
 
-      <div class="card">
+      <div class="card" data-calc="card-roth-window">
         <div class="card-header">
           <div>
             <h2 class="card-title">Conversion Window &amp; Age 70½ QCDs <span class="hh-q">?</span></h2>
