@@ -399,6 +399,29 @@
     </div>
   </div>
 
+  <!-- Interactive Command & Voice Assistant Quick Guide Modal -->
+  <div id="assistant-guide-modal" class="modal-backdrop mobile-sheet-backdrop" hidden>
+    <div class="modal-card modal-md mobile-sheet-card assistant-modal-card">
+      <div class="mobile-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h2 class="serif-title">🧭 Meridian Quick Guide</h2>
+          <p class="muted-sm">Where to go, what to do &amp; live shortcuts (100% local · instant)</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" data-close-modal="assistant-guide-modal">Close</button>
+      </div>
+      <form id="assistant-modal-form" class="assistant-bar assistant-modal-bar">
+        <input id="assistant-modal-input" type="search" class="assistant-input" placeholder="Ask another question or refine…" autocomplete="off" />
+        <button type="button" id="assistant-modal-mic" class="btn btn-secondary assistant-mic-btn" title="Speak your question" aria-label="Voice search">
+          <span class="mic-dot" aria-hidden="true">🎙️</span><span class="mic-lbl">Speak</span>
+        </button>
+        <button type="submit" class="btn btn-primary" id="assistant-modal-go">Find</button>
+      </form>
+      <div id="assistant-modal-voice-status" class="assistant-voice-msg" hidden></div>
+      <div id="assistant-modal-body" class="mobile-sheet-scroll assistant-modal-body"></div>
+    </div>
+  </div>
+
   <!-- 5-Layer Hover Help Popover -->
   <div id="hover-help-card" class="hover-help-card" hidden role="tooltip"></div>
 

@@ -4,6 +4,7 @@ import { runHistoricalCrashStressTests } from '../../engine/monteCarlo.js';
 import { analyzeWidowTaxTrap, ROTH_POLICIES, DRAWDOWN_ORDERS, SPENDING_POLICIES } from '../../engine/optimizers.js';
 import { getOperatingExpenseTotal, resolveWithdrawalConfig } from '../../data/defaults.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
+import { ASSISTANT_QUICK_CHIPS } from '../../engine/assistantGuide.js';
 import {
   captureAdvisorSnapshot,
   isChoiceAdvisorEnabled,
@@ -82,6 +83,35 @@ export function renderOverviewView(root, store) {
         <button type="button" class="btn btn-primary" id="ov-go-plan">Edit Plan Inputs</button>
       </div>
     </div>
+
+    <section class="assistant-hero-card" aria-label="Ask Meridian Assistant">
+      <div class="assistant-hero-head">
+        <div class="assistant-hero-title">
+          <span aria-hidden="true">🧭</span>
+          <strong>What would you like to do today?</strong>
+        </div>
+        <span class="assistant-hero-badge">100% Local · Instant · Voice-Ready</span>
+      </div>
+      <form id="ov-assistant-form" class="assistant-bar">
+        <input
+          id="ov-assistant-input"
+          type="search"
+          class="assistant-input"
+          placeholder="Ask where to go, how a number is calculated, or try 'Retire at 58 and move to Florida'…"
+          autocomplete="off"
+        />
+        <button type="button" id="ov-assistant-mic" class="btn btn-secondary assistant-mic-btn" title="Speak what you want to do" aria-label="Voice input">
+          <span class="mic-dot" aria-hidden="true">🎙️</span><span class="mic-lbl">Speak</span>
+        </button>
+        <button type="submit" id="ov-assistant-go" class="btn btn-primary">Show Guide</button>
+      </form>
+      <div id="ov-assistant-voice-msg" class="assistant-voice-msg" hidden></div>
+      <div class="assistant-chips">
+        ${ASSISTANT_QUICK_CHIPS.map(
+          (c) => `<button type="button" class="assistant-chip" data-assistant-chip="${esc(c.query)}">${esc(c.label)}</button>`
+        ).join('')}
+      </div>
+    </section>
 
     <div class="grid-4">
       <div class="kpi-card" data-help="kpi-success">
@@ -296,6 +326,35 @@ export function renderOverviewView(root, store) {
   root.querySelector('#ov-go-plan')?.addEventListener('click', () => store.setActiveView('plan'));
   root.querySelector('#ov-open-snapshot')?.addEventListener('click', () => {
     document.getElementById('btn-snapshot')?.click();
+  });
+
+  const ovForm = root.querySelector('#ov-assistant-form');
+  const ovInput = root.querySelector('#ov-assistant-input');
+  const ovMic = root.querySelector('#ov-assistant-mic');
+  const ovVoiceMsg = root.querySelector('#ov-assistant-voice-msg');
+
+  ovForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (ovVoiceMsg) ovVoiceMsg.hidden = true;
+    window.__openAssistantPopup?.(ovInput?.value || '');
+  });
+
+  ovMic?.addEventListener('click', () => {
+    window.__meridianStartVoice?.({
+      inputEl: ovInput,
+      micBtn: ovMic,
+      statusEl: ovVoiceMsg,
+      onResultSubmit: (text) => window.__openAssistantPopup?.(text),
+    });
+  });
+
+  root.querySelectorAll('[data-assistant-chip]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const q = chip.getAttribute('data-assistant-chip') || '';
+      if (ovInput) ovInput.value = q;
+      if (ovVoiceMsg) ovVoiceMsg.hidden = true;
+      window.__openAssistantPopup?.(q);
+    });
   });
   root.querySelector('#ov-toggle-advisor')?.addEventListener('click', (e) => {
     const next = !isChoiceAdvisorEnabled();

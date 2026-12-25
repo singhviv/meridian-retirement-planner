@@ -16,6 +16,7 @@ import { initCalcHelp } from './ui/calcHelp.js';
 import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor } from './ui/choiceAdvisor.js';
 import { esc, downloadTextFile } from './ui/format.js';
 import { computeMilestones } from './engine/milestones.js';
+import { searchOverviewAssistant } from './engine/assistantGuide.js';
 import { createDemoPlan, CURRENT_SCHEMA_VERSION } from './data/defaults.js';
 import { PAGE_DEMO_LIST, GOAL_DEMO_LIST, ALL_DEMOS, getDemoVideoByKey, getDemoVideoForView } from './data/demoVideos.js';
 import { renderOverviewView } from './ui/views/overviewView.js';
@@ -390,11 +391,305 @@ function bootstrap() {
     }
   });
 
-  // Modal close handlers + Escape key (also pause video cleanly)
+  // Interactive Command & Voice Assistant Pop-Up (100% local, zero backend)
+  const assistantModal = document.getElementById('assistant-guide-modal');
+  const assistantModalInput = document.getElementById('assistant-modal-input');
+  const assistantModalForm = document.getElementById('assistant-modal-form');
+  const assistantModalMic = document.getElementById('assistant-modal-mic');
+  const assistantModalVoiceStatus = document.getElementById('assistant-modal-voice-status');
+  const assistantModalBody = document.getElementById('assistant-modal-body');
+
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  let activeRecognizer = null;
+  let activeMicCleanup = null;
+
+  const stopVoiceInput = () => {
+    if (activeRecognizer) {
+      try { activeRecognizer.stop(); } catch {}
+      activeRecognizer = null;
+    }
+    if (activeMicCleanup) {
+      activeMicCleanup();
+      activeMicCleanup = null;
+    }
+  };
+
+  window.__meridianStartVoice = ({ inputEl, micBtn, statusEl, onResultSubmit }) => {
+    if (activeRecognizer) {
+      stopVoiceInput();
+      return;
+    }
+    if (!SpeechRec) {
+      if (statusEl) {
+        statusEl.textContent = 'Browser speech recognition is unavailable here (e.g. Firefox or HTTP). Type above or tap your iPhone keyboard mic.';
+        statusEl.hidden = false;
+      }
+      inputEl?.focus();
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.continuous = false;
+    activeRecognizer = rec;
+
+    let finalTranscript = '';
+    const resetUi = () => {
+      micBtn?.classList.remove('listening');
+      const lbl = micBtn?.querySelector('.mic-lbl');
+      if (lbl) lbl.textContent = 'Speak';
+      if (activeRecognizer === rec) activeRecognizer = null;
+    };
+    activeMicCleanup = resetUi;
+
+    micBtn?.classList.add('listening');
+    const lbl = micBtn?.querySelector('.mic-lbl');
+    if (lbl) lbl.textContent = 'Listening…';
+    if (statusEl) {
+      statusEl.textContent = 'Listening… Speak what you want to do (e.g. "avoid IRMAA" or "retire at 58 and move to Florida").';
+      statusEl.hidden = false;
+    }
+
+    rec.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const chunk = event.results[i][0]?.transcript || '';
+        if (event.results[i].isFinal) finalTranscript += `${chunk} `;
+        else interim += chunk;
+      }
+      const combined = `${finalTranscript}${interim}`.trim();
+      if (inputEl && combined) inputEl.value = combined;
+      if (finalTranscript.trim()) {
+        const doneText = finalTranscript.trim();
+        stopVoiceInput();
+        if (statusEl) statusEl.hidden = true;
+        onResultSubmit?.(doneText);
+      }
+    };
+
+    rec.onerror = (event) => {
+      const code = event?.error || 'error';
+      resetUi();
+      if (!statusEl) return;
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        statusEl.textContent = 'Microphone access denied — allow mic permission in browser settings, or type / use keyboard dictation.';
+      } else if (code === 'no-speech') {
+        statusEl.textContent = 'No speech heard — tap Speak and try again.';
+      } else {
+        statusEl.textContent = `Voice input unavailable (${code}) — type above instead.`;
+      }
+      statusEl.hidden = false;
+    };
+
+    rec.onend = () => {
+      const leftText = (inputEl?.value || '').trim();
+      const wasListening = activeRecognizer === rec;
+      resetUi();
+      if (wasListening && leftText && statusEl) {
+        statusEl.hidden = true;
+        onResultSubmit?.(leftText);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch {
+      resetUi();
+      if (statusEl) {
+        statusEl.textContent = 'Unable to start microphone right now — type your question above.';
+        statusEl.hidden = false;
+      }
+    }
+  };
+
+  const navigateAndHighlight = ({ view, planTab, selector, openCalc = false }) => {
+    stopVoiceInput();
+    if (assistantModal) assistantModal.hidden = true;
+    hideChoiceAdvisor();
+    if (openCalc && !store.calcHelp) store.calcHelp = true;
+    if (planTab) store.activePlanTab = planTab;
+    store.setActiveView(view || 'overview');
+
+    window.setTimeout(() => {
+      const rootEl = document.getElementById('view-root');
+      const target = selector ? rootEl?.querySelector(selector) : null;
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.remove('assistant-spotlight');
+        void target.offsetWidth;
+        target.classList.add('assistant-spotlight');
+        window.setTimeout(() => target.classList.remove('assistant-spotlight'), 3200);
+        if (openCalc) {
+          const calcNode = target.matches('[data-help], [data-calc]')
+            ? target
+            : target.querySelector('[data-help], [data-calc]') || target;
+          const evType = window.innerWidth <= 780 ? 'click' : 'mouseover';
+          calcNode.dispatchEvent(new MouseEvent(evType, { bubbles: true }));
+        }
+      }
+    }, 90);
+  };
+
+  const renderAssistantModal = (query, forcedPrimaryId = null) => {
+    if (!assistantModal || !assistantModalBody) return;
+    const mc = store.getCachedMc();
+    const res = searchOverviewAssistant(query, store.activePlan, mc);
+    const allItems = [res.primary, ...(res.alternatives || [])].filter(Boolean);
+    let primary = res.primary;
+    let alts = res.alternatives || [];
+    if (forcedPrimaryId) {
+      const found = allItems.find((x) => x.id === forcedPrimaryId);
+      if (found) {
+        primary = found;
+        alts = allItems.filter((x) => x.id !== found.id);
+      }
+    }
+
+    if (assistantModalInput && query !== undefined) {
+      assistantModalInput.value = query;
+    }
+
+    const nlChipsHtml = primary?.nlParsed?.changes?.length
+      ? `<div class="assistant-nl-chips">
+          ${primary.nlParsed.changes.map((c) => `<span class="badge badge-green">✓ ${esc(c)}</span>`).join('')}
+        </div>`
+      : '';
+
+    const stepsHtml = (primary?.steps || []).length
+      ? `<div class="assistant-steps-wrap">
+          <div class="assistant-steps-title">Where to Go &amp; What to Do</div>
+          <ol class="assistant-steps">
+            ${primary.steps.map((st) => `<li>${esc(st)}</li>`).join('')}
+          </ol>
+        </div>`
+      : '';
+
+    const demoBtnHtml = primary?.demoKey
+      ? `<button type="button" class="btn btn-secondary" id="assistant-btn-demo" data-demo-key="${esc(primary.demoKey)}">▶ Watch Demo</button>`
+      : '';
+
+    const calcBtnHtml = primary?.calcKey
+      ? `<button type="button" class="btn btn-secondary" id="assistant-btn-calc">🧮 Open Formula (fx)</button>`
+      : '';
+
+    const simBtnHtml =
+      primary?.nlParsed?.changes?.length && store.canEdit
+        ? `<button type="button" class="btn btn-primary" id="assistant-btn-simulate">⚡ Simulate &amp; Compare in Scenarios</button>`
+        : '';
+
+    const goBtnLabel = simBtnHtml ? 'Open Scenarios Sandbox →' : '📍 Take Me There & Highlight →';
+    const goBtnClass = simBtnHtml ? 'btn btn-secondary' : 'btn btn-primary';
+
+    const altsHtml = alts.length
+      ? `<div class="assistant-alt-wrap">
+          <div class="assistant-steps-title">Also Related</div>
+          <div class="assistant-alt-grid">
+            ${alts
+              .map(
+                (a) => `
+              <button type="button" class="assistant-alt-card" data-alt-id="${esc(a.id)}">
+                <span class="assistant-alt-head">${esc(a.icon || '→')} <strong>${esc(a.title)}</strong></span>
+                <span class="muted-sm">${esc(a.badge || 'Guide')}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
+        </div>`
+      : '';
+
+    assistantModalBody.innerHTML = `
+      <div class="assistant-primary-card">
+        <div class="assistant-primary-meta">
+          <span class="badge badge-green">${esc(primary.icon || '🧭')} ${esc(primary.badge || 'Guide')}</span>
+          ${primary.contextNote ? `<span class="badge">${esc(primary.contextNote)}</span>` : ''}
+        </div>
+        <h3 class="assistant-primary-title">${esc(primary.title)}</h3>
+        <p class="assistant-primary-summary">${esc(primary.summary)}</p>
+        ${nlChipsHtml}
+        ${stepsHtml}
+        <div class="btn-row assistant-cta-row">
+          ${simBtnHtml}
+          <button type="button" class="${goBtnClass}" id="assistant-btn-go">${goBtnLabel}</button>
+          ${calcBtnHtml}
+          ${demoBtnHtml}
+        </div>
+      </div>
+      ${altsHtml}
+    `;
+
+    assistantModalBody.querySelector('#assistant-btn-go')?.addEventListener('click', () => {
+      navigateAndHighlight({
+        view: primary.view || 'overview',
+        planTab: primary.planTab || null,
+        selector: primary.highlightSelector || null,
+        openCalc: false,
+      });
+    });
+
+    assistantModalBody.querySelector('#assistant-btn-calc')?.addEventListener('click', () => {
+      navigateAndHighlight({
+        view: primary.view || 'overview',
+        planTab: primary.planTab || null,
+        selector: primary.highlightSelector || `[data-help="${primary.calcKey}"]`,
+        openCalc: true,
+      });
+    });
+
+    assistantModalBody.querySelector('#assistant-btn-demo')?.addEventListener('click', () => {
+      assistantModal.hidden = true;
+      const picked = getDemoVideoByKey(primary.demoKey);
+      if (picked) openDemoByItem(picked);
+    });
+
+    assistantModalBody.querySelector('#assistant-btn-simulate')?.addEventListener('click', async () => {
+      if (!store.canEdit || !primary?.nlParsed?.plan) return;
+      const btn = assistantModalBody.querySelector('#assistant-btn-simulate');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Creating scenario…';
+      }
+      await store.createScenario(primary.nlParsed.name, primary.nlParsed.plan, false);
+      navigateAndHighlight({ view: 'scenarios', selector: '[data-help="card-nl-builder"]' });
+    });
+
+    assistantModalBody.querySelectorAll('[data-alt-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        renderAssistantModal(query, btn.getAttribute('data-alt-id'));
+      });
+    });
+
+    assistantModal.hidden = false;
+  };
+
+  window.__openAssistantPopup = (queryText) => {
+    if (assistantModalVoiceStatus) assistantModalVoiceStatus.hidden = true;
+    renderAssistantModal(queryText);
+  };
+
+  assistantModalForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    stopVoiceInput();
+    if (assistantModalVoiceStatus) assistantModalVoiceStatus.hidden = true;
+    renderAssistantModal(assistantModalInput?.value || '');
+  });
+
+  assistantModalMic?.addEventListener('click', () => {
+    window.__meridianStartVoice({
+      inputEl: assistantModalInput,
+      micBtn: assistantModalMic,
+      statusEl: assistantModalVoiceStatus,
+      onResultSubmit: (text) => renderAssistantModal(text),
+    });
+  });
+
+  // Modal close handlers + Escape key (also pause video & stop voice input cleanly)
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-close-modal');
       if (id === 'demo-video-modal') stopDemoVideo();
+      if (id === 'assistant-guide-modal') stopVoiceInput();
       document.getElementById(id).hidden = true;
     });
   });
@@ -404,9 +699,16 @@ function bootstrap() {
       demoModal.hidden = true;
     }
   });
+  assistantModal?.addEventListener('click', (e) => {
+    if (e.target === assistantModal) {
+      stopVoiceInput();
+      assistantModal.hidden = true;
+    }
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       stopDemoVideo();
+      stopVoiceInput();
       document.querySelectorAll('.modal-backdrop').forEach((m) => { m.hidden = true; });
     }
   });
@@ -469,6 +771,9 @@ function applyReadOnlyUiLock(root, isReadOnly) {
     'btn-export-ics',
     'ov-go-plan',
     'ov-open-snapshot',
+    'ov-assistant-input',
+    'ov-assistant-mic',
+    'ov-assistant-go',
     'btn-jump-tab5',
     'btn-edit-housing-breakdown',
     'btn-manage-income',
@@ -485,6 +790,7 @@ function applyReadOnlyUiLock(root, isReadOnly) {
       el.hasAttribute('data-select-goal') ||
       el.hasAttribute('data-jump-view') ||
       el.hasAttribute('data-fan-mode') ||
+      el.hasAttribute('data-assistant-chip') ||
       el.classList.contains('watch-demo-btn')
     ) {
       return;

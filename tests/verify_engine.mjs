@@ -8,6 +8,7 @@ import { runMonteCarlo, runHistoricalCrashStressTests, wilsonInterval, calibrate
 import { compareRothPolicies, compareWithdrawalStrategies, analyzeAssetLocation, analyzeMedicareBridge, analyzeLtcOptions, analyzeWidowTaxTrap } from '../src/engine/optimizers.js';
 import { computeMilestones, buildIcsCalendar } from '../src/engine/milestones.js';
 import { parseNaturalLanguageScenario } from '../src/engine/nlScenarioParser.js';
+import { searchOverviewAssistant } from '../src/engine/assistantGuide.js';
 
 const plan = createDemoPlan();
 
@@ -382,4 +383,40 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.ok(runProjection(hi).summary.lifetimeTaxesReal > runProjection(createDemoPlan()).summary.lifetimeTaxesReal, 'higher-rate scenario raises taxes');
 }
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (17/17 suites)');
+// 18. Local Overview Assistant intent routing, formula matching & NL scenario dispatch
+{
+  const demoPlan = createDemoPlan();
+  const demoMc = runMonteCarlo(demoPlan, { trials: 40 });
+
+  const rLegacy = searchOverviewAssistant('How do I maximize tax-free inheritance for heirs?', demoPlan, demoMc);
+  assert.equal(rLegacy.matched, true);
+  assert.equal(rLegacy.primary.view, 'roth');
+  assert.ok(rLegacy.primary.steps.length >= 3);
+
+  const rAca = searchOverviewAssistant('Avoid ACA 400% FPL subsidy cliff', demoPlan, demoMc);
+  assert.equal(rAca.matched, true);
+  assert.equal(rAca.primary.view, 'medicare');
+
+  const rRbg = searchOverviewAssistant('Set up Risk-Based Guardrails', demoPlan, demoMc);
+  assert.equal(rRbg.matched, true);
+  assert.equal(rRbg.primary.view, 'withdrawals');
+
+  const rMc = searchOverviewAssistant('How is Monte Carlo readiness calculated?', demoPlan, demoMc);
+  assert.equal(rMc.matched, true);
+  assert.equal(rMc.primary.calcKey, 'kpi-success');
+
+  const rCsv = searchOverviewAssistant('Import brokerage accounts from Fidelity CSV', demoPlan, demoMc);
+  assert.equal(rCsv.matched, true);
+  assert.equal(rCsv.primary.view, 'assumptions');
+
+  const rNl = searchOverviewAssistant('Retire at 58 and move to Florida', demoPlan, demoMc);
+  assert.equal(rNl.matched, true);
+  assert.equal(rNl.primary.kind, 'whatif');
+  assert.ok(rNl.primary.nlParsed.changes.length >= 2);
+
+  const rMiss = searchOverviewAssistant('xyzzy qwerty nothing', demoPlan, demoMc);
+  assert.equal(rMiss.matched, false);
+  assert.ok(rMiss.alternatives.length >= 3);
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (18/18 suites)');
