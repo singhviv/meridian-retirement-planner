@@ -2,6 +2,7 @@ import { esc, fmtCompact, fmtMoney } from '../format.js';
 import { buildActionPlan, validatePlan, attributeChanges } from '../../engine/insights.js';
 import { listVersions, saveVersion, getVersion, deleteVersion } from '../versions.js';
 import { migratePlanSchema } from '../../data/defaults.js';
+import { getDemoVideoForView } from '../../data/demoVideos.js';
 
 let compareVersionId = null;
 let attributionMetric = 'heirReal';
@@ -15,6 +16,7 @@ const KIND_BADGE = { roth: 'badge-purple', rmd: 'badge-red', harvest: 'badge-gre
 export function renderActionPlanView(root, store) {
   const sc = store.activeScenario;
   const plan = store.activePlan;
+  const demo = getDemoVideoForView('action');
   const mc = store.getCachedMc();
   const ap = buildActionPlan(plan, mc.base);
   const warnings = validatePlan(plan);
@@ -35,6 +37,7 @@ export function renderActionPlanView(root, store) {
       </div>
       <div class="btn-row">
         <button type="button" class="btn btn-secondary" id="btn-print-report">🖨 Print / Save as PDF</button>
+        <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" data-demo-key="${esc(demo.key)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
       </div>
     </div>
 

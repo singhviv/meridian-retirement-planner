@@ -716,6 +716,7 @@ const HELP_CATALOG = {
     meaning: 'Also checks your inputs against published limits, keeps a version history you can restore, explains what changed between versions, and prints a PDF report.',
     rules: 'Conversions, RMDs, QCDs and harvesting must settle by Dec 31; estimated taxes are due Apr 15, Jun 15, Sep 15 and Jan 15.',
     basis: 'buildActionPlan() · validatePlan() · attributeChanges() · insights.js',
+    demoKey: 'action',
   },
   'nav-insights': {
     title: 'Insights: Sensitivity, Roth Optimizer & Survivor Risk',
@@ -724,6 +725,7 @@ const HELP_CATALOG = {
     meaning: 'Use it to decide where you need safety margin and which conversion strategy is robust.',
     rules: 'All analyses re-run the full tax engine; the optimizer confirms its top 3 with Monte Carlo.',
     basis: 'buildSensitivityTornado() · optimizeRothConversions() · analyzeWidowPenalty() · insights.js',
+    demoKey: 'insights',
   },
   'nav-assumptions': {
     title: 'Assumptions & Model Settings',
@@ -732,6 +734,7 @@ const HELP_CATALOG = {
     meaning: 'Every result depends on these settings. The Limitations panel lists data sources and simplifications.',
     rules: 'Median-path projections and tax-aware Monte Carlo are the defaults.',
     basis: 'renderAssumptionsView() · assumptionsView.js',
+    demoKey: 'assumptions',
   },
   'card-model-settings': {
     title: 'Projection & Monte Carlo Model',
@@ -740,6 +743,7 @@ const HELP_CATALOG = {
     meaning: 'Normal = correlated bell-curve returns; Fat-tail = more frequent crashes; Bootstrap = real US years 1928–2025 in 5-year blocks (re-centred on forward-looking averages).',
     rules: 'Success rate is shown with a 95% confidence interval (Wilson). Stochastic longevity samples death ages from a Gompertz curve where ~25% outlive the planned age.',
     basis: 'runMonteCarlo() · generateReturnPath() · monteCarlo.js',
+    demoKey: 'assumptions',
   },
   'card-tax-rules': {
     title: 'Tax, Social Security & Healthcare Rules',
@@ -748,6 +752,7 @@ const HELP_CATALOG = {
     meaning: 'Rule of 55 lets you tap the 401(k) from the employer you left at 55+ without the 10% penalty; 72(t) SEPP payments are penalty-free if kept up for 5 years / until 59½.',
     rules: 'Gain harvesting is skipped while relying on ACA subsidies and stays under the IRMAA Tier-1 cliff from age 63.',
     basis: 'simulation.js · taxEngine.js',
+    demoKey: 'assumptions',
   },
   'card-annuities': {
     title: 'Pensions, SPIAs & TIPS Ladders',
@@ -756,6 +761,7 @@ const HELP_CATALOG = {
     meaning: 'Enter the first-year payment in today\'s dollars, start age, COLA, survivor %, taxable share, and optional purchase price/source.',
     rules: 'Survivor % continues after the owner dies if the spouse is alive. Qualified (IRA-funded) annuities are 100% taxable.',
     basis: 'simulation.js § 4a',
+    demoKey: 'assumptions',
   },
   'card-csv-import': {
     title: 'Brokerage CSV Import',
@@ -764,6 +770,7 @@ const HELP_CATALOG = {
     meaning: 'Preview before applying. Processing happens entirely in your browser.',
     rules: 'Keywords: IRA/401k/403b/457/TSP → Pre-Tax; Roth → Roth; HSA → HSA; checking/savings/money market → Cash; everything else → Brokerage.',
     basis: 'parseAccountsCsv() · insights.js',
+    demoKey: 'assumptions',
   },
   'card-limitations': {
     title: 'Assumptions & Limitations',
@@ -772,6 +779,7 @@ const HELP_CATALOG = {
     meaning: 'Read this before relying on a result for an irreversible decision.',
     rules: 'Educational planning tool — not tax, legal or investment advice.',
     basis: 'getTablesMeta() · taxTables2026.js',
+    demoKey: 'assumptions',
   },
   'card-action-plan': {
     title: 'To-do list for this year',
@@ -780,6 +788,7 @@ const HELP_CATALOG = {
     meaning: 'Estimated-tax guidance covers income not handled by paycheck withholding (conversions, IRA withdrawals, dividends, gains).',
     rules: 'Safe harbor: 110% of last year\'s tax if AGI > $150k (100% otherwise). IRA withholding counts as paid evenly through the year.',
     basis: 'buildActionPlan() · insights.js',
+    demoKey: 'action',
   },
   'card-validation': {
     title: 'Input checks',
@@ -788,6 +797,7 @@ const HELP_CATALOG = {
     meaning: 'Errors can invalidate every downstream number — fix them first.',
     rules: 'Limits come from the current year\'s published tables (incl. age-50 and age-60–63 catch-ups).',
     basis: 'validatePlan() · insights.js',
+    demoKey: 'action',
   },
   'card-versions': {
     title: 'Plan version history',
@@ -796,6 +806,7 @@ const HELP_CATALOG = {
     meaning: 'Versions are stored in this browser. Use JSON export for a permanent backup.',
     rules: 'Up to 30 versions per scenario are kept.',
     basis: 'versions.js',
+    demoKey: 'action',
   },
   'card-attribution': {
     title: 'What changed my results?',
@@ -804,6 +815,7 @@ const HELP_CATALOG = {
     meaning: 'Order matters slightly when changes interact; any leftover is shown as interaction.',
     rules: 'Uses the deterministic projection for speed and exact reproducibility.',
     basis: 'attributeChanges() · insights.js',
+    demoKey: 'action',
   },
   'card-tornado': {
     title: 'Sensitivity tornado',
@@ -812,6 +824,7 @@ const HELP_CATALOG = {
     meaning: 'Returns ±1%, inflation ±0.75%, spending ±10%, retiring 2 years earlier/later, healthcare inflation ±1%, Social Security cut, longevity ±5 years and higher future tax rates.',
     rules: 'Inflation changes keep nominal returns fixed, so higher inflation lowers real returns.',
     basis: 'buildSensitivityTornado() · insights.js',
+    demoKey: 'insights',
   },
   'card-roth-optimizer': {
     title: 'Roth conversion optimizer',
@@ -820,6 +833,7 @@ const HELP_CATALOG = {
     meaning: 'Pick an objective (heirs or lifetime taxes); click Apply to adopt a strategy.',
     rules: 'Top 3 are re-checked with Monte Carlo so you don\'t trade safety for legacy.',
     basis: 'optimizeRothConversions() · insights.js',
+    demoKey: 'insights',
   },
   'card-widow-penalty': {
     title: "Widow(er)'s tax penalty",
@@ -828,6 +842,7 @@ const HELP_CATALOG = {
     meaning: 'Compares survivor marginal rates, IRMAA years and heirs under each conversion policy.',
     rules: 'Qualifying-surviving-spouse status (joint brackets) applies for 2 years only with a dependent child.',
     basis: 'analyzeWidowPenalty() · insights.js',
+    demoKey: 'insights',
   },
   'card-tax-law': {
     title: 'Tax-law change risk',
@@ -836,6 +851,7 @@ const HELP_CATALOG = {
     meaning: 'A small loss means the strategy is robust to future tax increases.',
     rules: 'Current law = OBBBA (P.L. 119-21) brackets made permanent.',
     basis: 'compareTaxLawScenarios() · insights.js',
+    demoKey: 'insights',
   },
   'card-milestones': {
     title: 'Statutory Milestones & .ics Calendar',

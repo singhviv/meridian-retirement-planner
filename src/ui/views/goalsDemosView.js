@@ -201,6 +201,9 @@ function viewLabel(view) {
     medicare: 'Medicare & LTC',
     alerts: 'Alerts & Dates',
     scenarios: 'Scenarios',
+    assumptions: 'Assumptions',
+    insights: 'Insights',
+    action: 'Action Plan',
   };
   return map[view] || 'Workspace';
 }

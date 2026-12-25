@@ -3,6 +3,7 @@ import { getTablesMeta, BASE_YEAR, LATEST_TAX_YEAR } from '../../data/taxTables2
 import { MARKET_ASSUMPTIONS } from '../../data/historicalReturns.js';
 import { MC_RETURN_MODELS } from '../../engine/monteCarlo.js';
 import { parseAccountsCsv } from '../../engine/insights.js';
+import { getDemoVideoForView } from '../../data/demoVideos.js';
 
 let csvPreview = null;
 
@@ -43,6 +44,7 @@ export function renderAssumptionsView(root, store) {
   const meta = getTablesMeta();
   const annuities = plan.annuities || [];
   const mc = store.getCachedMc();
+  const demo = getDemoVideoForView('assumptions');
 
   root.innerHTML = `
     <div class="view-header">
@@ -50,6 +52,7 @@ export function renderAssumptionsView(root, store) {
         <h1 class="view-title">Assumptions &amp; Model Settings</h1>
         <p class="view-subtitle">Every number Meridian produces depends on these settings. Review them, then read the limitations below before acting on any result.</p>
       </div>
+      <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" data-demo-key="${esc(demo.key)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
     </div>
 
     <div class="grid-2">

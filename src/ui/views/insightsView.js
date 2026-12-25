@@ -1,5 +1,6 @@
 import { esc, fmtCompact } from '../format.js';
 import { buildSensitivityTornado, optimizeRothConversions, analyzeWidowPenalty, compareTaxLawScenarios } from '../../engine/insights.js';
+import { getDemoVideoForView } from '../../data/demoVideos.js';
 
 let tornadoMetric = 'heirReal';
 let optimizerResult = null;
@@ -19,6 +20,7 @@ const SRC_LABEL = { brokerage: 'taxes paid from Brokerage', ira: 'taxes withheld
 
 export function renderInsightsView(root, store) {
   const plan = store.activePlan;
+  const demo = getDemoVideoForView('insights');
   const planKey = JSON.stringify(plan);
   if (optimizerKey !== planKey) optimizerResult = null;
   const tor = cached(`tor:${tornadoMetric}`, plan, () => buildSensitivityTornado(plan, tornadoMetric));
@@ -34,6 +36,7 @@ export function renderInsightsView(root, store) {
         <h1 class="view-title">Insights: Sensitivity, Roth Optimizer &amp; Survivor Risk</h1>
         <p class="view-subtitle">Find out which assumptions matter most, search hundreds of Roth conversion strategies, and see what happens to the survivor's taxes.</p>
       </div>
+      <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" data-demo-key="${esc(demo.key)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
     </div>
 
     <div class="card" data-help="card-tornado">
