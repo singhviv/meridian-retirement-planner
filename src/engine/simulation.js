@@ -145,12 +145,13 @@ export function runProjection(plan, options = {}) {
   const sStartAge = hasSpouse ? getAgeFromDob(s.dob, startYear) : pStartAge;
   const pRetAge = Number(p.retireAge) || 60;
   const sRetAge = hasSpouse ? Number(s.retireAge) || 58 : pRetAge;
-  const pLon = Math.max(pStartAge + 1, Number(options.longevityOverride?.primary) || Number(p.longevityAge) || 92);
+  const extraLon = Math.max(-10, Math.min(20, Number(options.longevityExtraYears) || 0));
+  const pLon = Math.max(pStartAge + 1, (Number(options.longevityOverride?.primary) || Number(p.longevityAge) || 92) + extraLon);
   const sLon = hasSpouse
-    ? Math.max(sStartAge + 1, Number(options.longevityOverride?.spouse) || Number(s.longevityAge) || 95)
+    ? Math.max(sStartAge + 1, (Number(options.longevityOverride?.spouse) || Number(s.longevityAge) || 95) + extraLon)
     : pLon;
-  const pPlanLon = Math.max(pStartAge + 5, Number(p.longevityAge) || 92);
-  const sPlanLon = hasSpouse ? Math.max(sStartAge + 5, Number(s.longevityAge) || 95) : pPlanLon;
+  const pPlanLon = Math.max(pStartAge + 5, (Number(p.longevityAge) || 92) + Math.max(0, extraLon));
+  const sPlanLon = hasSpouse ? Math.max(sStartAge + 5, (Number(s.longevityAge) || 95) + Math.max(0, extraLon)) : pPlanLon;
 
   const pRmdStart = getRmdStartAge(p.dob);
   const sRmdStart = hasSpouse ? getRmdStartAge(s.dob) : 75;
@@ -160,8 +161,10 @@ export function runProjection(plan, options = {}) {
     ? Math.max(pPlanLon - pStartAge, pLon - pStartAge, hasSpouse ? Math.max(sPlanLon - sStartAge, sLon - sStartAge) : 0) + 1
     : Math.max(pLon - pStartAge, hasSpouse ? sLon - sStartAge : 0) + 1;
   const inflBase = Number(plan.expenses.inflationRate) || 0.025;
+  const inflationShift = Number(options.inflationShift) || 0;
   const healthInflBase = Number(plan.expenses.healthcareInflation) || 0.052;
   const returnShift = Number(pf.returnShift) || 0;
+  const assetReturnShift = Number(options.assetReturnShift) || 0;
   const useMedianPath = (pf.projectionBasis || 'median') !== 'average';
   const taxEfficientLocation = pf.assetLocation === 'tax_efficient';
   const divYield = Math.max(0, Number(pf.dividendYield ?? 1.6)) / 100;
@@ -174,8 +177,16 @@ export function runProjection(plan, options = {}) {
   const rbgCfg = normalizeRiskGuardrails(wdCfg.riskGuardrails);
   const simulateLtcShock = options.ltcShockOverride ?? !!plan.strategy.simulateLtcShock;
   const widowAtPrimaryAge = options.widowAgeOverride ?? null;
-  const ssHaircutPct = Math.max(0, Math.min(50, Number(plan.strategy.ssHaircutPct) || 0)) / 100;
-  const ssHaircutYear = Number(plan.strategy.ssHaircutYear) || 2034;
+  const ssHaircutPct = options.ssCutOverridePct != null
+    ? Math.max(0, Math.min(80, Number(options.ssCutOverridePct) || 0)) / 100
+    : Math.max(0, Math.min(50, Number(plan.strategy.ssHaircutPct) || 0)) / 100;
+  const ssHaircutYear = options.ssCutOverridePct != null
+    ? (options.ssCutStartYear != null ? Number(options.ssCutStartYear) : startYear)
+    : (Number(plan.strategy.ssHaircutYear) || 2034);
+  const taxMult = 1 + Math.max(-0.5, Math.min(2, Number(options.taxIncreasePct) || 0)) / 100;
+  const healthMult = 1 + Math.max(-0.5, Math.min(2, Number(options.healthcareIncreasePct) || 0)) / 100;
+  const stressCrashPct = Math.max(0, Math.min(65, Number(options.crashShockPct) || 0));
+  const stressCrashTiming = options.crashShockTiming === 'retirement' ? 'retirement' : 'immediate';
   const acaBenchmark40 = Number(plan.strategy.acaBenchmark40Monthly) || undefined;
   // Tax-law scenario: 'current' = OBBBA brackets made permanent; 'higher_rates' = +3 pts on every bracket above 10% from 2030
   const taxLawScenario = options.taxLawScenarioOverride ?? plan.strategy.taxLawScenario ?? 'current';
@@ -322,7 +333,10 @@ export function runProjection(plan, options = {}) {
       const cIdx = pAge - pRetAge;
       if (crashObj && cIdx >= 0 && cIdx < (crashObj.years || []).length) crashYr = crashObj.years[cIdx];
     }
-    const yrCpi = customRet ? customRet.cpi : crashYr && crashYr.cpi != null ? crashYr.cpi : inflBase;
+    const yrCpi = Math.max(
+      -0.02,
+      (customRet ? customRet.cpi : crashYr && crashYr.cpi != null ? crashYr.cpi : inflBase) + inflationShift
+    );
     if (i > 0) {
       inflFactor *= 1 + yrCpi;
       healthInflFactor *= 1 + (yrCpi + Math.max(0, healthInflBase - inflBase));
@@ -838,7 +852,7 @@ export function runProjection(plan, options = {}) {
     );
     let acaRes = calcAcaAnnualCost({ ...acaArgs, magi: estPreBridgeMagi });
 
-    let healthcareTotal = baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium;
+    let healthcareTotal = (baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium) * healthMult;
     const irmaaCost = irmaaRes.surcharge;
 
     // 7. SECURE 2.0 RMDs per owner (Uniform Lifetime Table, own age) & age-70½ QCDs (per-person limit)
@@ -969,11 +983,20 @@ export function runProjection(plan, options = {}) {
       earmarked += earmarkedContrib;
     }
 
-    // Market returns for the year (+ optional NL crash shock / historical replay)
+    // Market returns for the year (+ optional NL crash shock / historical replay / Stress Lab shift)
     let eqRet = (customRet ? customRet.eq : MARKET_ASSUMPTIONS.equity.nominalMean) + returnShift;
     let bondRet = (customRet ? customRet.bond : MARKET_ASSUMPTIONS.bond.nominalMean) + returnShift * 0.4;
     let cashRet = customRet ? customRet.cash : MARKET_ASSUMPTIONS.cash.nominalMean;
     let isReplayYear = Boolean(customRet && !customRet.isAssumption);
+
+    if (!customRet && stressCrashPct > 0) {
+      const targetCrashAge = stressCrashTiming === 'retirement' ? pRetAge : pStartAge;
+      if (pAge === targetCrashAge) {
+        eqRet = -stressCrashPct / 100;
+        bondRet = Math.min(bondRet, 0.01);
+        isReplayYear = true;
+      }
+    }
 
     if (!customRet && pAge >= pRetAge) {
       const crashPct = Number(plan.strategy.crashPctAtRetirement) || 0;
@@ -993,6 +1016,12 @@ export function runProjection(plan, options = {}) {
           isReplayYear = true;
         }
       }
+    }
+
+    if (assetReturnShift !== 0) {
+      eqRet += assetReturnShift;
+      bondRet += assetReturnShift;
+      cashRet += assetReturnShift;
     }
 
     // Median-path drag (deterministic assumption years only): geometric = arithmetic - ½σ²
@@ -1067,11 +1096,34 @@ export function runProjection(plan, options = {}) {
       federalRateBump: taxLawBump(year),
     });
 
-    let taxRes = computeAnnualTaxes(taxArgs());
+    const runAnnualTaxes = () => {
+      const res = computeAnnualTaxes(taxArgs());
+      if (taxMult === 1) return res;
+      const fedOrd = res.federalOrdinaryTax * taxMult;
+      const ltcgTax = res.ltcgTax * taxMult;
+      const niit = res.niit * taxMult;
+      const early = (res.earlyWdPenalty || 0) * taxMult;
+      const fed = res.federalTax * taxMult;
+      const st = res.stateTax * taxMult;
+      const tot = res.totalTax * taxMult;
+      return {
+        ...res,
+        federalOrdinaryTax: fedOrd,
+        ltcgTax,
+        niit,
+        earlyWdPenalty: early,
+        federalTax: fed,
+        stateTax: st,
+        totalTax: tot,
+        effectiveRate: res.magi > 0 ? tot / res.magi : 0,
+      };
+    };
+
+    let taxRes = runAnnualTaxes();
 
     // Update ACA premium right away for any Roth conversions before solving withdrawals
     acaRes = calcAcaAnnualCost({ ...acaArgs, magi: taxRes.acaMagi });
-    healthcareTotal = baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium;
+    healthcareTotal = (baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium) * healthMult;
     totalLivingOutflow =
       essentialBase +
       discretionaryBase +
@@ -1097,7 +1149,7 @@ export function runProjection(plan, options = {}) {
         if (!is595(k)) convPenaltyIncome += part;
       }
       cash += withheld;
-      taxRes = computeAnnualTaxes(taxArgs());
+      taxRes = runAnnualTaxes();
     }
 
     let netNeed = totalLivingOutflow + taxRes.totalTax - baseCashIn;
@@ -1303,11 +1355,11 @@ export function runProjection(plan, options = {}) {
 
       const prevTax = taxRes.totalTax;
       const prevAcaPrem = acaRes.premium;
-      taxRes = computeAnnualTaxes(taxArgs());
+      taxRes = runAnnualTaxes();
 
       // Re-evaluate ACA 400% FPL Cliff & Subsidy on TRUE FINAL ACA MAGI (incl. conversions, IRA pulls, gains, untaxed SS)
       acaRes = calcAcaAnnualCost({ ...acaArgs, magi: taxRes.acaMagi });
-      healthcareTotal = baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium;
+      healthcareTotal = (baselineHealthBase + medicareBase + acaRes.premium + ltcExpense + ltcPremium) * healthMult;
       totalLivingOutflow =
         essentialBase +
         discretionaryBase +
@@ -1346,7 +1398,7 @@ export function runProjection(plan, options = {}) {
       harvestedGain = Math.max(0, Math.min(room, brokerage - brokerageBasis));
       if (harvestedGain > 500) {
         brokerageBasis += harvestedGain;
-        harvestStateTax = harvestedGain * (taxRes.stateMarginalRate || 0);
+        harvestStateTax = harvestedGain * (taxRes.stateMarginalRate || 0) * taxMult;
         taxRes = {
           ...taxRes,
           agi: taxRes.agi + harvestedGain,

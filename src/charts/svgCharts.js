@@ -592,3 +592,107 @@ export function renderGlidePathChart(rows, retireAge) {
     </div>
   `;
 }
+
+// 6. Interactive Stress Test Lab 9-Bar Chart (Baseline + 7 Individual Shocks + Combined Compound Shock)
+export function renderStressLabChart(bars, metricMode = 'success', dollarMode = 'today') {
+  if (!bars || !bars.length) return '<p class="muted-sm">No stress results available yet.</p>';
+  const W = 940;
+  const H = 340;
+  const pad = { top: 28, right: 24, bottom: 56, left: 68 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  const valOf = (b) => {
+    if (metricMode === 'p10') return displayAmount(b.p10EndingReal || 0, b.inflEnd || 1, dollarMode);
+    if (metricMode === 'median') return displayAmount(b.medianEndingReal || 0, b.inflEnd || 1, dollarMode);
+    return Number(b.successRate) || 0;
+  };
+
+  const vals = bars.map(valOf);
+  const maxVal =
+    metricMode === 'success'
+      ? 100
+      : Math.max(100000, ...vals) * 1.14;
+
+  const yAt = (v) => pad.top + plotH - (Math.max(0, Math.min(maxVal, v)) / maxVal) * plotH;
+  const baseVal = valOf(bars[0]);
+  const baseY = yAt(baseVal);
+
+  const ticks = metricMode === 'success' ? [0, 25, 50, 75, 100] : [0, 0.25, 0.5, 0.75, 1].map((f) => maxVal * f);
+  const grid = ticks
+    .map((v) => {
+      const y = yAt(v);
+      const lbl = metricMode === 'success' ? `${Math.round(v)}%` : fmtCompact(v);
+      return `
+        <line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="${v === 0 ? '' : '3,3'}" />
+        <text x="${pad.left - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="var(--muted)">${esc(lbl)}</text>
+      `;
+    })
+    .join('');
+
+  const slotW = plotW / bars.length;
+  const barW = Math.min(54, Math.max(26, slotW * 0.58));
+
+  const barEls = bars
+    .map((b, i) => {
+      const v = vals[i];
+      const cx = pad.left + slotW * i + slotW / 2;
+      const x = cx - barW / 2;
+      const yTop = yAt(v);
+      const barH = Math.max(3, pad.top + plotH - yTop);
+      const labelTop = metricMode === 'success' ? `${Math.round(v)}%` : fmtCompact(v);
+      const deltaTxt = b.isBaseline
+        ? 'Base'
+        : metricMode === 'success'
+          ? `${b.deltaSuccess > 0 ? '+' : ''}${b.deltaSuccess.toFixed(1)} pts`
+          : (() => {
+              const d = v - baseVal;
+              return `${d >= 0 ? '+' : '-'}${fmtCompact(Math.abs(d))}`;
+            })();
+
+      const p10Disp = fmtCompact(displayAmount(b.p10EndingReal || 0, b.inflEnd || 1, dollarMode));
+      const p50Disp = fmtCompact(displayAmount(b.medianEndingReal || 0, b.inflEnd || 1, dollarMode));
+      const taxDisp = fmtCompact(dollarMode === 'today' ? b.lifetimeTaxReal : b.lifetimeTaxReal * (b.inflEnd || 1));
+      const ciTxt = b.successCi95 ? ` (95% CI ${b.successCi95[0].toFixed(0)}–${b.successCi95[1].toFixed(0)}%)` : '';
+      const tip = [
+        `${b.label}: ${b.detail}`,
+        `Success Rate: ${b.successRate}%${ciTxt} (${b.isBaseline ? 'baseline' : `${b.deltaSuccess >= 0 ? '+' : ''}${b.deltaSuccess.toFixed(1)} pts`})`,
+        `P10 Stress Floor: ${p10Disp} · Median P50: ${p50Disp}`,
+        `Est. Lifetime Taxes + IRMAA: ${taxDisp}`,
+      ].join('|');
+
+      const lines = Array.isArray(b.shortLabel) ? b.shortLabel : [b.label];
+      const xTxt = lines
+        .slice(0, 2)
+        .map(
+          (ln, li) =>
+            `<text x="${cx.toFixed(1)}" y="${H - pad.bottom + 18 + li * 14}" text-anchor="middle" font-size="11.5" font-weight="${b.isCombined || b.isBaseline ? '700' : '500'}" fill="${b.isCombined ? '#dc2626' : 'var(--text)'}">${esc(ln)}</text>`
+        )
+        .join('');
+
+      const hitY = pad.top;
+      return `
+        <g>
+          <rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="5" fill="${b.color}" fill-opacity="${b.isCombined ? '0.94' : '0.88'}" />
+          ${b.isCombined ? `<rect x="${(x - 1).toFixed(1)}" y="${(yTop - 1).toFixed(1)}" width="${(barW + 2).toFixed(1)}" height="${(barH + 2).toFixed(1)}" rx="6" fill="none" stroke="#991b1b" stroke-width="1.5" stroke-dasharray="3,2" />` : ''}
+          <text x="${cx.toFixed(1)}" y="${Math.max(13, yTop - 7).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">${esc(labelTop)}</text>
+          ${!b.isBaseline ? `<text x="${cx.toFixed(1)}" y="${H - pad.bottom + 46}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${b.deltaSuccess <= -4 ? '#dc2626' : b.deltaSuccess < 0 ? '#d97706' : 'var(--muted)'}">${esc(deltaTxt)}</text>` : `<text x="${cx.toFixed(1)}" y="${H - pad.bottom + 46}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--muted)">Base</text>`}
+          ${xTxt}
+          <rect x="${(pad.left + slotW * i).toFixed(1)}" y="${hitY}" width="${slotW.toFixed(1)}" height="${plotH + 48}" fill="transparent" data-tip="${esc(tip)}" style="cursor:pointer" />
+        </g>
+      `;
+    })
+    .join('');
+
+  const baseLine = `<line x1="${pad.left}" y1="${baseY.toFixed(1)}" x2="${W - pad.right}" y2="${baseY.toFixed(1)}" stroke="#4f46e5" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.7" />`;
+
+  return `
+    <div class="chart-box">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Stress Test Comparison Bar Chart">
+        ${grid}
+        ${barEls}
+        ${baseLine}
+      </svg>
+    </div>
+  `;
+}

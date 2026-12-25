@@ -19,6 +19,7 @@ import { compareRothPolicies, compareWithdrawalStrategies, analyzeAssetLocation,
 import { computeMilestones, buildIcsCalendar } from '../src/engine/milestones.js';
 import { parseNaturalLanguageScenario } from '../src/engine/nlScenarioParser.js';
 import { searchOverviewAssistant } from '../src/engine/assistantGuide.js';
+import { runStressSuite, buildStressActionItems, STRESS_PRESETS } from '../src/engine/stressLab.js';
 
 const plan = createDemoPlan();
 
@@ -503,4 +504,45 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.equal(proj28.rows[0].year, 2028);
 }
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (19/19 suites)');
+// 20. Interactive Stress Test Lab: individual shock parameters, 9-bar suite & Action Items
+{
+  const p = createDemoPlan();
+  const baseProj = runProjection(p);
+  const taxProj = runProjection(p, { taxIncreasePct: 20 });
+  const hcProj = runProjection(p, { healthcareIncreasePct: 25 });
+  const ssProj = runProjection(p, { ssCutOverridePct: 25 });
+  const lonProj = runProjection(p, { longevityExtraYears: 6 });
+  const infProj = runProjection(p, { inflationShift: 0.02 });
+  const retProj = runProjection(p, { assetReturnShift: -0.02 });
+  const crashProj = runProjection(p, { crashShockPct: 30, crashShockTiming: 'immediate' });
+
+  assert.ok(taxProj.summary.lifetimeTaxesReal > baseProj.summary.lifetimeTaxesReal, '+20% tax shock raises lifetime taxes');
+  assert.ok(hcProj.rows[5].healthcareTotal > baseProj.rows[5].healthcareTotal, '+25% healthcare shock raises healthcare costs');
+  assert.ok(ssProj.rows.find((r) => r.ssGross > 0).ssGross < baseProj.rows.find((r) => r.ssGross > 0).ssGross, 'SS cut lowers Social Security benefit');
+  assert.equal(lonProj.rows.length, baseProj.rows.length + 6, '+6 yrs longevity extends simulation horizon by 6 years');
+  assert.ok(infProj.summary.finalInflFactor > baseProj.summary.finalInflFactor, 'higher inflation compounds terminal CPI');
+  assert.ok(retProj.summary.endingPortfolioReal < baseProj.summary.endingPortfolioReal, 'lower asset return reduces ending portfolio');
+  assert.ok(crashProj.rows[0].endSpendable < baseProj.rows[0].endSpendable, 'immediate year-0 crash drops year-0 ending balance');
+
+  assert.ok(STRESS_PRESETS.length >= 4, 'Stress presets available');
+  const suite = runStressSuite(p, {
+    crashPct: 20,
+    crashTiming: 'immediate',
+    taxIncreasePct: 20,
+    ssCutPct: 20,
+    longevityExtraYears: 5,
+    inflationShiftPct: 1.5,
+    healthcareIncreasePct: 25,
+    assetReturnDropPct: 1.5,
+  }, { trials: 40 });
+
+  assert.equal(suite.bars.length, 9, '9 comparison bars: Baseline + 7 shocks + Combined');
+  assert.equal(suite.baseline.id, 'baseline');
+  assert.equal(suite.combined.id, 'combined');
+  assert.ok(suite.combined.p10EndingReal <= suite.baseline.p10EndingReal, 'Combined compound shock hits P10 floor <= baseline');
+
+  const actions = buildStressActionItems(p, suite);
+  assert.ok(Array.isArray(actions) && actions.length >= 1, 'Mitigation action items generated');
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (20/20 suites)');

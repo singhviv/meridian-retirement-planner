@@ -28,6 +28,7 @@ import { renderWithdrawalsView } from './ui/views/withdrawalsView.js';
 import { renderMedicareLtcView } from './ui/views/medicareLtcView.js';
 import { renderAlertsView } from './ui/views/alertsView.js';
 import { renderScenariosView } from './ui/views/scenariosView.js';
+import { renderStressLabView } from './ui/views/stressLabView.js';
 import { renderGoalsDemosView } from './ui/views/goalsDemosView.js';
 import { renderAssumptionsView } from './ui/views/assumptionsView.js';
 import { renderActionPlanView } from './ui/views/actionPlanView.js';
@@ -940,6 +941,7 @@ function renderApp(store) {
   else if (store.activeView === 'medicare') renderMedicareLtcView(root, store);
   else if (store.activeView === 'alerts') renderAlertsView(root, store);
   else if (store.activeView === 'scenarios') renderScenariosView(root, store);
+  else if (store.activeView === 'stress') renderStressLabView(root, store);
   else if (store.activeView === 'demos') renderGoalsDemosView(root, store);
   else if (store.activeView === 'assumptions') renderAssumptionsView(root, store);
   else if (store.activeView === 'action') renderActionPlanView(root, store);

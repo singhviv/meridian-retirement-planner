@@ -152,9 +152,20 @@ function sampleDeathAge(currentAge, mode, rng, cap = 105) {
   return Math.min(cap, Math.max(currentAge + 1, Math.floor(currentAge + t)));
 }
 
-// Overlay the plan's stress settings (single crash % / historical crash replay) onto a return path
-function applyStressOverlay(plan, path, pStartAge) {
+// Overlay the plan's stress settings (single crash % / historical crash replay / Stress Lab shock) onto a return path
+function applyStressOverlay(plan, path, pStartAge, options = {}) {
   const pRetAge = Number(plan.household?.primary?.retireAge) || 60;
+  const stressCrash = Number(options.crashShockPct) || 0;
+  if (stressCrash > 0) {
+    const idx = options.crashShockTiming === 'retirement' ? Math.max(0, pRetAge - pStartAge) : 0;
+    if (idx < path.length) {
+      path[idx] = {
+        ...path[idx],
+        eq: -Math.min(0.65, stressCrash / 100),
+        bond: Math.min(path[idx].bond, 0.01),
+      };
+    }
+  }
   const crashPct = Number(plan.strategy?.crashPctAtRetirement) || 0;
   const crashAge = Number(plan.strategy?.crashAge) || pRetAge;
   if (crashPct > 0) {
@@ -223,11 +234,12 @@ export function runMonteCarlo(plan, options = {}) {
   const inflBase = Number(plan.expenses?.inflationRate) || MARKET_ASSUMPTIONS.inflation.mean;
   const pStartAge = getAgeFromDob(plan.household.primary.dob, startYear);
   const sStartAge = hasSpouse ? getAgeFromDob(plan.household.spouse.dob, startYear) : pStartAge;
-  const pPlanLon = Number(plan.household.primary.longevityAge) || 92;
-  const sPlanLon = hasSpouse ? Number(plan.household.spouse.longevityAge) || 95 : pPlanLon;
+  const extraLon = Math.max(0, Number(options.longevityExtraYears) || 0);
+  const pPlanLon = (Number(plan.household.primary.longevityAge) || 92) + extraLon;
+  const sPlanLon = hasSpouse ? (Number(plan.household.spouse.longevityAge) || 95) + extraLon : pPlanLon;
   const pMode = calibrateGompertzMode(pStartAge, pPlanLon);
   const sMode = calibrateGompertzMode(sStartAge, sPlanLon);
-  const pathLen = nYears + 2;
+  const pathLen = Math.max(nYears + 2, nYears + extraLon + 2);
 
   const yearlyValuesReal = Array.from({ length: nYears }, () => new Float64Array(trials));
   const endReal = new Float64Array(trials);
@@ -242,7 +254,8 @@ export function runMonteCarlo(plan, options = {}) {
     const path = applyStressOverlay(
       plan,
       generateReturnPath(model, pathLen, rng, inflBase, { raw: !!plan.portfolio?.mcBootstrapRaw }),
-      pStartAge
+      pStartAge,
+      options
     );
     const trialOpts = { ...options, annualReturns: path, _rbgCtx: rbgCtx, _skipGuardrailPrepass: true };
     if (stochasticLongevity) {

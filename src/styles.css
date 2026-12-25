@@ -3627,3 +3627,82 @@ body.calc-help-on .ch-hovered {
     grid-template-columns: 1fr;
   }
 }
+
+/* Stress Test Lab */
+.stress-slider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+
+.stress-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt, rgba(148, 163, 184, 0.05));
+}
+
+.stress-slider-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stress-slider-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.stress-slider-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.stress-slider-ctrl input[type="range"] {
+  flex: 1;
+  min-width: 120px;
+}
+
+.stress-slider-val {
+  min-width: 72px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.stress-controls-bar,
+.stress-chart-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.stress-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.row-highlight {
+  background: rgba(220, 38, 38, 0.06);
+}
+
+@media (max-width: 820px) {
+  .stress-slider-grid {
+    grid-template-columns: 1fr;
+  }
+}

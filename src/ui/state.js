@@ -21,6 +21,7 @@ import {
   getEffectiveAccounts,
 } from '../data/defaults.js';
 import { runMonteCarlo } from '../engine/monteCarlo.js';
+import { runStressSuite, normalizeStressConfig } from '../engine/stressLab.js';
 import { exportRuntimeTaxPacks, getAvailableTaxYears, getTaxTable } from '../data/taxTables2026.js';
 import { autoVersion } from './versions.js';
 
@@ -98,6 +99,8 @@ export class MeridianStore {
     this._listeners = new Set();
     this._saveStatusListeners = new Set();
     this._mcCache = new Map();
+    this._stressCache = new Map();
+    this._stressProvisional = new Map();
     this._seeding = false;
     this._onAccessRevoked = null;
     this._restoredNav = false;
@@ -180,7 +183,14 @@ export class MeridianStore {
   invalidateMcAndEmit() {
     this._mcCache?.clear();
     this._mcProvisional?.clear();
+    this._stressCache?.clear();
+    this._stressProvisional?.clear();
     this.emit();
+  }
+
+  invalidateStressCache() {
+    this._stressCache?.clear();
+    this._stressProvisional?.clear();
   }
 
   // Full tax-aware Monte Carlo (every trial re-runs the whole engine) executes in a Web Worker.
@@ -261,6 +271,98 @@ export class MeridianStore {
       id,
       plan: job.plan,
       options: job.options,
+      runtimePacks: exportRuntimeTaxPacks(),
+    });
+  }
+
+  getCachedStressSuite(scenario, rawStressCfg) {
+    const sc = scenario || this.activeScenario;
+    if (!sc) return null;
+    const cfg = normalizeStressConfig(rawStressCfg);
+    const taxSig = getAvailableTaxYears()
+      .map((y) => `${y}:${getTaxTable(y)?.verifiedOn || ''}`)
+      .join(',');
+    const key = `${sc.id}:${taxSig}:${JSON.stringify(cfg)}:${JSON.stringify(sc.plan)}`;
+    if (!this._stressCache) this._stressCache = new Map();
+    if (this._stressCache.has(key)) return this._stressCache.get(key);
+
+    const worker = this._getStressWorker();
+    if (!worker) {
+      if (this._stressCache.size > 8) this._stressCache.clear();
+      const full = runStressSuite(sc.plan, cfg);
+      this._stressCache.set(key, full);
+      return full;
+    }
+
+    if (!this._stressProvisional) this._stressProvisional = new Map();
+    if (!this._stressProvisional.has(key)) {
+      if (this._stressProvisional.size > 8) this._stressProvisional.clear();
+      const quick = runStressSuite(sc.plan, cfg, { trials: 60 });
+      this._stressProvisional.set(key, { ...quick, updating: true });
+      const cachedBase = this._mcCache?.get(`${sc.id}:${taxSig}:${JSON.stringify(sc.plan)}`);
+      const matchingBase = cachedBase && cachedBase.trials === cfg.trials ? cachedBase : null;
+      this._postStressJob(key, sc.id, sc.plan, cfg, matchingBase);
+    }
+    return this._stressProvisional.get(key);
+  }
+
+  _getStressWorker() {
+    if (this._stressWorker !== undefined) return this._stressWorker;
+    try {
+      if (typeof Worker === 'undefined') throw new Error('no worker');
+      this._stressWorker = new Worker(new URL('../engine/mcWorker.js', import.meta.url), { type: 'module' });
+      this._stressJobs = new Map();
+      this._stressWorker.onmessage = (e) => {
+        const { id, result, error } = e.data || {};
+        const job = this._stressJobs.get(id);
+        this._stressJobs.delete(id);
+        this._stressBusy = false;
+        this._pumpStressQueue();
+        if (!job) return;
+        if (error) {
+          console.warn('Stress Lab worker error', error);
+          return;
+        }
+        if (this._stressCache.size > 8) this._stressCache.clear();
+        this._stressCache.set(job.key, { ...result, updating: false });
+        clearTimeout(this._stressEmitTimer);
+        this._stressEmitTimer = setTimeout(() => this.emit(), 30);
+      };
+      this._stressWorker.onerror = () => {
+        this._stressWorker = null;
+      };
+    } catch {
+      this._stressWorker = null;
+    }
+    return this._stressWorker;
+  }
+
+  _postStressJob(key, scenarioId, plan, stressConfig, baseMc = null) {
+    if (!this._stressQueue) this._stressQueue = new Map();
+    this._stressQueue.set(scenarioId, {
+      key,
+      plan: JSON.parse(JSON.stringify(plan)),
+      stressConfig,
+      baseMc,
+    });
+    this._pumpStressQueue();
+  }
+
+  _pumpStressQueue() {
+    if (this._stressBusy || !this._stressQueue?.size || !this._stressWorker) return;
+    const [scenarioId, job] = this._stressQueue.entries().next().value;
+    this._stressQueue.delete(scenarioId);
+    this._stressJobSeq = (this._stressJobSeq || 0) + 1;
+    const id = this._stressJobSeq;
+    this._stressJobs.set(id, { key: job.key });
+    this._stressBusy = true;
+    this._stressWorker.postMessage({
+      id,
+      type: 'stress_suite',
+      plan: job.plan,
+      stressConfig: job.stressConfig,
+      options: { trials: job.stressConfig.trials },
+      baseMc: job.baseMc,
       runtimePacks: exportRuntimeTaxPacks(),
     });
   }
