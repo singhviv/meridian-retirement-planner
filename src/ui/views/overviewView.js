@@ -26,8 +26,8 @@ export function renderOverviewView(root, store) {
 
   const medEnd = displayAmount(mc.medianEndingReal, inflEnd, dm);
   const p10End = displayAmount(mc.p10EndingReal, inflEnd, dm);
-  const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : (sum.lifetimeTaxPlusIrmaaNominal ?? displayAmount(sum.lifetimeTaxPlusIrmaaReal, inflEnd * 0.65, dm));
-  const lifeIrmaa = dm === 'today' ? sum.lifetimeIrmaaReal : (sum.lifetimeIrmaaNominal ?? displayAmount(sum.lifetimeIrmaaReal, inflEnd * 0.65, dm));
+  const lifeTax = dm === 'today' ? sum.lifetimeTaxPlusIrmaaReal : (sum.lifetimeTaxPlusIrmaaNominal ?? 0);
+  const lifeIrmaa = dm === 'today' ? sum.lifetimeIrmaaReal : (sum.lifetimeIrmaaNominal ?? 0);
   const heirLegReal = mc.medianHeirLegacyReal ?? sum.heirAfterTaxReal;
   const heirTaxFreePct = mc.medianHeirTaxFreeSharePct ?? sum.heirTaxFreeSharePct;
   const heirLeg = displayAmount(heirLegReal, inflEnd, dm);
@@ -86,8 +86,8 @@ export function renderOverviewView(root, store) {
     <div class="grid-4">
       <div class="kpi-card" data-help="kpi-success">
         <div class="kpi-label">Monte Carlo Readiness <span class="hh-q">?</span></div>
-        <div class="kpi-value ${successClass}">${mc.successRate}%</div>
-        <div class="kpi-sub">500 correlated market trials · Retire @ ${hasSpouse ? `${esc(pName)} ${pRetAge} / ${esc(sName)} ${sRetAge}` : pRetAge}</div>
+        <div class="kpi-value ${successClass}">${mc.successRate}%${mc.provisional ? '<span class="mc-refining">refining…</span>' : ''}</div>
+        <div class="kpi-sub">${mc.successCi95 ? `<span class="mc-ci">95% CI ${mc.successCi95[0]}–${mc.successCi95[1]}%</span> · ` : ''}${mc.trials || 500} tax-aware trials (${esc(mc.model || 'normal')}${mc.stochasticLongevity ? ', random lifespan' : ''}) · Retire @ ${hasSpouse ? `${esc(pName)} ${pRetAge} / ${esc(sName)} ${sRetAge}` : pRetAge}</div>
       </div>
       <div class="kpi-card" data-help="kpi-ending">
         <div class="kpi-label">Median Ending Portfolio <span class="hh-q">?</span></div>

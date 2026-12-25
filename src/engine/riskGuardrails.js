@@ -90,8 +90,14 @@ export function buildRiskGuardrailContext(plan, baseRows, trials = 160) {
     const discReal = (r.discretionarySpending || 0) / inf;
     const livingReal = essentialReal + discReal;
     const grossWd = (r.wdPreTax || 0) + (r.wdBrokerage || 0) + (r.wdCash || 0) + (r.wdRoth || 0) + (r.wdHsa || 0);
-    const baseNetWdReal = (grossWd - (r.surplusReinvested || 0)) / inf;
-    const margCombined = Math.min(0.42, Math.max(0.06, (r.effectiveRate || 0.14) * 1.15));
+    // Exact pre-return net portfolio flow from the engine (includes contributions, real-estate proceeds, surplus)
+    const baseNetWdReal =
+      r.spendableNetFlowNom != null ? -r.spendableNetFlowNom / inf : (grossWd - (r.surplusReinvested || 0)) / inf;
+    // Marginal federal + state rate on the next dollar withdrawn (falls back to effective rate x1.15)
+    const margCombined = Math.min(
+      0.5,
+      Math.max(0.06, r.combinedMarginalRate != null ? r.combinedMarginalRate : (r.effectiveRate || 0.14) * 1.15)
+    );
     const taxGrossUp = 1 / Math.max(0.55, 1 - margCombined);
     const fixedOtherNetWdReal = baseNetWdReal - livingReal; // includes SS, rentals, healthcare, mortgages, base taxes
     return {

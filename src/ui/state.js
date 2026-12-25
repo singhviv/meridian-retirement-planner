@@ -21,6 +21,7 @@ import {
   getEffectiveAccounts,
 } from '../data/defaults.js';
 import { runMonteCarlo } from '../engine/monteCarlo.js';
+import { autoVersion } from './versions.js';
 
 const SAVE_DEBOUNCE_MS = 2500;
 const DRAFT_STORAGE_KEY = 'meridian_autosave_drafts_v1';
@@ -169,15 +170,78 @@ export class MeridianStore {
     return this.activeScenario?.plan || createDemoPlan();
   }
 
+  // Full tax-aware Monte Carlo (every trial re-runs the whole engine) executes in a Web Worker.
+  // Until the worker answers, callers receive a quick provisional estimate flagged `provisional: true`.
   getCachedMc(scenario) {
     const sc = scenario || this.activeScenario;
     if (!sc) return null;
     const key = `${sc.id}:${JSON.stringify(sc.plan)}`;
-    if (!this._mcCache.has(key)) {
+    if (this._mcCache.has(key)) return this._mcCache.get(key);
+    const trials = Math.max(100, Math.min(2000, Number(sc.plan?.portfolio?.mcTrials) || 500));
+    const worker = this._getMcWorker();
+    if (!worker) {
       if (this._mcCache.size > 16) this._mcCache.clear();
-      this._mcCache.set(key, runMonteCarlo(sc.plan, { trials: 500 }));
+      this._mcCache.set(key, runMonteCarlo(sc.plan, { trials }));
+      return this._mcCache.get(key);
     }
-    return this._mcCache.get(key);
+    if (!this._mcProvisional) this._mcProvisional = new Map();
+    if (!this._mcProvisional.has(key)) {
+      if (this._mcProvisional.size > 16) this._mcProvisional.clear();
+      const quick = runMonteCarlo(sc.plan, { trials: 60 });
+      this._mcProvisional.set(key, { ...quick, provisional: true });
+      this._postMcJob(key, sc.plan, { trials });
+    }
+    return this._mcProvisional.get(key);
+  }
+
+  _getMcWorker() {
+    if (this._mcWorker !== undefined) return this._mcWorker;
+    try {
+      if (typeof Worker === 'undefined') throw new Error('no worker');
+      this._mcWorker = new Worker(new URL('../engine/mcWorker.js', import.meta.url), { type: 'module' });
+      this._mcJobs = new Map();
+      this._mcWorker.onmessage = (e) => {
+        const { id, result, error } = e.data || {};
+        const job = this._mcJobs.get(id);
+        this._mcJobs.delete(id);
+        this._mcBusy = false;
+        this._pumpMcQueue();
+        if (!job) return;
+        if (error) {
+          console.warn('Monte Carlo worker error', error);
+          return;
+        }
+        if (this._mcCache.size > 16) this._mcCache.clear();
+        this._mcCache.set(job.key, result);
+        clearTimeout(this._mcEmitTimer);
+        this._mcEmitTimer = setTimeout(() => this.emit(), 30);
+      };
+      this._mcWorker.onerror = () => {
+        this._mcWorker = null;
+      };
+    } catch {
+      this._mcWorker = null;
+    }
+    return this._mcWorker;
+  }
+
+  _postMcJob(key, plan, options) {
+    // Latest-wins queue per scenario: stale jobs for older edits are dropped before they reach the worker
+    if (!this._mcQueue) this._mcQueue = new Map();
+    const scenarioId = key.slice(0, key.indexOf(':'));
+    this._mcQueue.set(scenarioId, { key, plan: JSON.parse(JSON.stringify(plan)), options });
+    this._pumpMcQueue();
+  }
+
+  _pumpMcQueue() {
+    if (this._mcBusy || !this._mcQueue?.size || !this._mcWorker) return;
+    const [scenarioId, job] = this._mcQueue.entries().next().value;
+    this._mcQueue.delete(scenarioId);
+    this._mcJobSeq = (this._mcJobSeq || 0) + 1;
+    const id = this._mcJobSeq;
+    this._mcJobs.set(id, { key: job.key });
+    this._mcBusy = true;
+    this._mcWorker.postMessage({ id, plan: job.plan, options: job.options });
   }
 
   // --- Layer A: Synchronous Crash-Recovery Local Write-Ahead Drafts ---
@@ -581,6 +645,7 @@ export class MeridianStore {
     if (!this.canEdit) return;
     const sc = this.activeScenario;
     if (!sc) return;
+    if (!options.skipVersion) autoVersion(sc.id, sc.plan);
     mutatorFn(sc.plan);
     if (options.markPersonal !== false && sc.isDemo) {
       sc.isDemo = false;

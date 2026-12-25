@@ -23,6 +23,9 @@ import { renderMedicareLtcView } from './ui/views/medicareLtcView.js';
 import { renderAlertsView } from './ui/views/alertsView.js';
 import { renderScenariosView } from './ui/views/scenariosView.js';
 import { renderGoalsDemosView } from './ui/views/goalsDemosView.js';
+import { renderAssumptionsView } from './ui/views/assumptionsView.js';
+import { renderActionPlanView } from './ui/views/actionPlanView.js';
+import { renderInsightsView } from './ui/views/insightsView.js';
 import { renderSnapshotBody } from './ui/views/snapshotView.js';
 
 const { redirected, standaloneUrl } = normalizeLocalhostOrReturnUrl();
@@ -549,6 +552,9 @@ function renderApp(store) {
   else if (store.activeView === 'alerts') renderAlertsView(root, store);
   else if (store.activeView === 'scenarios') renderScenariosView(root, store);
   else if (store.activeView === 'demos') renderGoalsDemosView(root, store);
+  else if (store.activeView === 'assumptions') renderAssumptionsView(root, store);
+  else if (store.activeView === 'action') renderActionPlanView(root, store);
+  else if (store.activeView === 'insights') renderInsightsView(root, store);
 
   applyReadOnlyUiLock(root, store.isReadOnly);
 }

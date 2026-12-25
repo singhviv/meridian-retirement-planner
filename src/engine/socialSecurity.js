@@ -15,6 +15,16 @@ export function getSsAdjustmentFactor(claimAge, fra = 67) {
   return Math.max(0.7, 1 - reduction);
 }
 
+// Spousal benefit reduction (SSA): 25/36 of 1% per month for the first 36 months early, 5/12 of 1% beyond
+// (max 35% at 62). Spousal benefits earn NO delayed retirement credits after FRA.
+export function getSpousalAdjustmentFactor(claimAge, fra = 67) {
+  const monthsEarly = Math.max(0, Math.round((fra - claimAge) * 12));
+  if (monthsEarly === 0) return 1.0;
+  const first36 = Math.min(36, monthsEarly);
+  const beyond36 = Math.max(0, monthsEarly - 36);
+  return Math.max(0.65, 1 - first36 * (25 / 3600) - beyond36 * (5 / 1200));
+}
+
 export function getAnnualSsBenefit(fraMonthly, claimAge) {
   return Math.max(0, Number(fraMonthly) || 0) * 12 * getSsAdjustmentFactor(claimAge);
 }
@@ -30,10 +40,10 @@ export function evaluateSsPair(plan, pClaimAge, sClaimAge) {
 
   // Spousal top-up: up to 50% of higher earner's FRA if own FRA is smaller (reduced if claimed early)
   const pSpousalBoost = hasSpouse
-    ? Math.max(0, s.ssFraMonthly * 0.5 - p.ssFraMonthly) * 12 * Math.min(1, getSsAdjustmentFactor(pClaimAge))
+    ? Math.max(0, s.ssFraMonthly * 0.5 - p.ssFraMonthly) * 12 * getSpousalAdjustmentFactor(pClaimAge)
     : 0;
   const sSpousalBoost = hasSpouse
-    ? Math.max(0, p.ssFraMonthly * 0.5 - s.ssFraMonthly) * 12 * Math.min(1, getSsAdjustmentFactor(sClaimAge))
+    ? Math.max(0, p.ssFraMonthly * 0.5 - s.ssFraMonthly) * 12 * getSpousalAdjustmentFactor(sClaimAge)
     : 0;
 
   const pLon = Math.max(pClaimAge, Number(p.longevityAge) || 92);

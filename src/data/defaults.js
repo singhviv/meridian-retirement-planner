@@ -1,6 +1,6 @@
 import { BASE_YEAR } from './taxTables2026.js';
 
-export const CURRENT_SCHEMA_VERSION = 264;
+export const CURRENT_SCHEMA_VERSION = 265;
 
 export const CUSTOM_BUCKET_PRESETS = [
   {
@@ -73,6 +73,7 @@ export function createDemoPlan() {
       filingStatus: 'mfj',
       heirMarginalRate: 0.32,
       includeSpouse: true,
+      longevityMode: 'fixed', // 'fixed' (plan to longevity ages) | 'stochastic' (Gompertz mortality in Monte Carlo)
       primary: {
         name: 'Alex',
         dob: '1977-04-15',
@@ -87,6 +88,8 @@ export function createDemoPlan() {
         contribRoth: 7500,
         contribBrokerage: 18000,
         contribHsa: 4300,
+        ruleOf55: false, // separated from employer in/after the year of turning 55 → penalty-free 401(k) access
+        sepp72tAnnual: 0, // 72(t) substantially-equal periodic payment from IRA (0 = none)
       },
       spouse: {
         name: 'Maya',
@@ -102,6 +105,8 @@ export function createDemoPlan() {
         contribRoth: 7500,
         contribBrokerage: 12000,
         contribHsa: 4250,
+        ruleOf55: false,
+        sepp72tAnnual: 0,
       },
       dependents: [
         { id: 'dep_1', name: 'Leo', age: 16, annualCost: 14000, supportUntilAge: 22 },
@@ -155,6 +160,8 @@ export function createDemoPlan() {
         hsa: 'Primary',
       },
       customBuckets: [],
+      rothBasisPct: 40, // share of Roth balance that is contributions (withdrawable any time, tax/penalty-free)
+      jointSplitPrimaryPct: 50, // how 'Joint'-owned IRA/Roth balances are attributed for per-owner RMDs & 59½ rules
     },
     portfolio: {
       currentEquityPct: 75,
@@ -169,6 +176,12 @@ export function createDemoPlan() {
       bondTentYears: 5,
       bondTentExtraBondsPct: 15,
       returnShift: 0, // +/- annual nominal return shift for what-if testing
+      projectionBasis: 'median', // 'median' (geometric, 50th-percentile path) | 'average' (arithmetic, optimistic)
+      assetLocation: 'uniform', // 'uniform' (same mix everywhere) | 'tax_efficient' (bonds in IRA, stocks in Roth/taxable)
+      dividendYield: 1.6, // % qualified dividends thrown off by taxable equities (taxed yearly)
+      bondYield: 4.0, // % interest thrown off by taxable bonds (taxed yearly as ordinary income)
+      mcReturnModel: 'normal', // 'normal' | 'fat_tail' | 'bootstrap'
+      mcTrials: 500,
     },
     realEstate: {
       primary: {
@@ -256,7 +269,13 @@ export function createDemoPlan() {
       ltcShockYears: 3,
       ltcLivingOffsetPct: 35,
       crashOverride: null, // optional crash id for NL scenarios
+      ssHaircutPct: 0, // Social Security trust-fund shortfall haircut (e.g. 23 = 23% cut)
+      ssHaircutYear: 2034,
+      acaBenchmark40Monthly: 625, // benchmark silver premium for a 40-year-old in your rating area ($/mo)
+      ltcgHarvest: false, // harvest gains in the 0% LTCG bracket each year (resets basis tax-free)
+      taxLawScenario: 'current', // 'current' (OBBBA permanent) | 'higher_rates' (brackets +3pts from 2030)
     },
+    annuities: [], // SPIA / pension / TIPS-ladder income floors: { id, name, type, owner, annual, startAge, cola, survivorPct, purchasePrice, taxablePct }
     customReminders: [
       {
         id: 'rem_1',
@@ -490,6 +509,7 @@ export function migratePlanSchema(raw) {
     : [];
 
   plan.otherIncome = Array.isArray(plan.otherIncome) ? plan.otherIncome : [];
+  plan.annuities = Array.isArray(plan.annuities) ? plan.annuities : [];
 
   plan.accounts = { ...fallback.accounts, ...(plan.accounts || {}) };
   plan.accounts.snapshotDate =

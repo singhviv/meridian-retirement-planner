@@ -309,7 +309,7 @@ export const GOAL_DEMO_LIST = [
     applyGoalPlan(plan) {
       plan.strategy.spendingPolicy = 'risk_based_guardrails';
       plan.strategy.threeBucketShield = true;
-      plan.strategy.useBondTent = true;
+      plan.portfolio.useBondTent = true;
       plan.portfolio.targetEquityPct = Math.min(plan.portfolio.targetEquityPct || 65, 60);
     },
   },

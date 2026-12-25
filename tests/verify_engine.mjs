@@ -1,9 +1,10 @@
+import './_pinYear.mjs';
 import assert from 'node:assert/strict';
 import { createDemoPlan, createBlankPlan, getEffectiveAccounts, getRentalNetCashFlow, migratePlanSchema, CUSTOM_BUCKET_PRESETS } from '../src/data/defaults.js';
 import { computeAnnualTaxes, calcIrmaa, computeRothHeadroom } from '../src/engine/taxEngine.js';
 import { buildSocialSecurityHeatmap, getSsAdjustmentFactor } from '../src/engine/socialSecurity.js';
 import { runProjection } from '../src/engine/simulation.js';
-import { runMonteCarlo, runHistoricalCrashStressTests } from '../src/engine/monteCarlo.js';
+import { runMonteCarlo, runHistoricalCrashStressTests, wilsonInterval, calibrateGompertzMode } from '../src/engine/monteCarlo.js';
 import { compareRothPolicies, compareWithdrawalStrategies, analyzeAssetLocation, analyzeMedicareBridge, analyzeLtcOptions, analyzeWidowTaxTrap } from '../src/engine/optimizers.js';
 import { computeMilestones, buildIcsCalendar } from '../src/engine/milestones.js';
 import { parseNaturalLanguageScenario } from '../src/engine/nlScenarioParser.js';
@@ -286,4 +287,99 @@ const ddCmp = compareDrawdownOrders(plan);
 const spCmp = compareSpendingPolicies(plan);
 assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOrders (4) and compareSpendingPolicies (3) run cleanly');
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (11/11 suites)');
+
+// 12. Projection basis: median (geometric) path must be more conservative than the arithmetic average path
+{
+  const avgPlan = createDemoPlan();
+  avgPlan.portfolio.projectionBasis = 'average';
+  const med = runProjection(createDemoPlan()).summary;
+  const avg = runProjection(avgPlan).summary;
+  assert.equal(med.projectionBasis, 'median');
+  assert.ok(med.endingPortfolioReal < avg.endingPortfolioReal, 'median path below average path');
+  assert.equal(med.baseYear, 2026);
+}
+
+// 13. Every historical crash replays without errors (deterministic override + stress-test API) & stagflation hurts
+{
+  const ids = ['1929_depression', '1966_stagflation', '2000_lost_decade', '2022_dual_drawdown'];
+  const base = runProjection(createDemoPlan()).summary.endingPortfolioReal;
+  for (const id of ids) {
+    const p = createDemoPlan();
+    p.strategy.crashOverride = id;
+    const r = runProjection(p);
+    assert.ok(r.rows.length > 30, `crash ${id} projects full horizon`);
+    const mc = runMonteCarlo(p, { trials: 40 });
+    assert.ok(mc.successRate >= 0 && mc.successRate <= 100, `MC with crash ${id}`);
+  }
+  const p66 = createDemoPlan();
+  p66.strategy.crashOverride = '1966_stagflation';
+  assert.ok(runProjection(p66).summary.endingPortfolioReal < base, '1966 stagflation replay (incl. CPI) lowers ending wealth');
+  const st = runHistoricalCrashStressTests(createDemoPlan());
+  assert.equal(st.length, 4);
+}
+
+// 14. Early-access rules: penalties when tapping pre-tax before 59½; Rule of 55 / 72(t) avoid them
+{
+  const early = createDemoPlan();
+  early.household.includeSpouse = false;
+  early.household.primary.retireAge = 50;
+  early.accounts.brokerage = 0; early.accounts.cash = 20000; early.accounts.roth = 0; early.accounts.hsa = 0;
+  early.accounts.preTax = 2500000; early.household.primary.contribBrokerage = 0; early.household.primary.contribRoth = 0;
+  early.strategy.rothPolicy = 'none';
+  const pen = runProjection(early).summary.lifetimePenaltyReal;
+  assert.ok(pen > 0, 'pre-59½ pre-tax withdrawals incur the 10% penalty');
+  const r55 = JSON.parse(JSON.stringify(early)); r55.household.primary.retireAge = 55; r55.household.primary.ruleOf55 = true;
+  const noR55 = JSON.parse(JSON.stringify(early)); noR55.household.primary.retireAge = 55;
+  assert.ok(runProjection(r55).summary.lifetimePenaltyReal < runProjection(noR55).summary.lifetimePenaltyReal, 'Rule of 55 reduces penalties');
+  const sepp = JSON.parse(JSON.stringify(early)); sepp.household.primary.sepp72tAnnual = 90000;
+  assert.ok(runProjection(sepp).summary.lifetimePenaltyReal < pen, '72(t) SEPP payments are penalty-free');
+}
+
+// 15. Per-owner RMDs start at each owner's own SECURE 2.0 age; spousal rollover at first death
+{
+  const p = createDemoPlan();
+  p.strategy.rothPolicy = 'none';
+  p.accounts.owners.preTax = 'Spouse';
+  const rows = runProjection(p).rows;
+  const first = rows.find((r) => r.rmdRequired > 0);
+  assert.equal(first.age, 75, 'primary (born 1977) RMDs begin at his own age 75');
+  const s74 = rows.find((r) => r.spouseAge === 74);
+  const s75 = rows.find((r) => r.spouseAge === 75);
+  assert.ok(s75.rmdRequired > s74.rmdRequired * 3, 'spouse-owned IRA RMDs begin at spouse age 75 (born 1979), not at primary age');
+}
+
+// 16. Tax-aware Monte Carlo: all return models, confidence interval, stochastic longevity, reproducible
+{
+  for (const model of ['normal', 'fat_tail', 'bootstrap']) {
+    const p = createDemoPlan(); p.portfolio.mcReturnModel = model;
+    const mc = runMonteCarlo(p, { trials: 60 });
+    assert.equal(mc.model, model);
+    assert.ok(mc.successCi95[0] <= mc.successRate && mc.successRate <= mc.successCi95[1], `${model} CI brackets success rate`);
+    assert.ok(mc.bands.length === mc.base.rows.length);
+    assert.ok(mc.medianHeirBuckets.rothReal >= 0);
+  }
+  const a = runMonteCarlo(createDemoPlan(), { trials: 50 });
+  const b = runMonteCarlo(createDemoPlan(), { trials: 50 });
+  assert.equal(a.medianEndingReal, b.medianEndingReal, 'seeded MC is reproducible');
+  const [lo, hi] = wilsonInterval(450, 500);
+  assert.ok(lo > 86 && lo < 88 && hi > 92 && hi < 93, 'Wilson 95% CI for 90% of 500');
+  const m = calibrateGompertzMode(50, 92);
+  assert.ok(m > 80 && m < 95, 'Gompertz modal age calibrated');
+  const sp = createDemoPlan(); sp.household.longevityMode = 'stochastic';
+  assert.equal(runMonteCarlo(sp, { trials: 40 }).stochasticLongevity, true);
+}
+
+// 17. Annuity / pension income floor with survivor benefit, 0% LTCG harvesting, tax-law scenario
+{
+  const p = createDemoPlan();
+  p.annuities = [{ id: 'a1', name: 'Pension', type: 'pension', owner: 'Primary', annual: 24000, startAge: 65, cola: 0, survivorPct: 50, taxablePct: 100 }];
+  const rows = runProjection(p).rows;
+  const alive = rows.find((r) => r.age === 70);
+  const widow = rows.find((r) => !r.primaryAlive && r.spouseAlive);
+  assert.ok(alive.annuityIncome > 24000, 'pension paid (nominal)');
+  assert.ok(widow && Math.abs(widow.annuityIncome - alive.annuityIncome * 0.5) < 1, '50% survivor benefit');
+  const hi = createDemoPlan(); hi.strategy.taxLawScenario = 'higher_rates';
+  assert.ok(runProjection(hi).summary.lifetimeTaxesReal > runProjection(createDemoPlan()).summary.lifetimeTaxesReal, 'higher-rate scenario raises taxes');
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (17/17 suites)');

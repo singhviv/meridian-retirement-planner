@@ -253,3 +253,59 @@ export function getStateInfo(code) {
 export function getStateTaxSchedule(code) {
   return STATE_TAX_SCHEDULES_2026[code] || null;
 }
+
+// Age-based state retirement-income exclusions (2026 law, simplified).
+//   tiers: per-person cap by minimum age (last matching tier wins)
+//   householdCap: overrides per-person caps (e.g. NJ $100k MFJ / $75k single)
+//   agiLimit: exclusion disappears above this federal AGI (cliff); phaseout: $1-for-$1 reduction above AGI
+//   includesSs: taxable SS counts as eligible income; includesInvestment: interest/dividends/gains also eligible
+export const STATE_RETIREMENT_EXCLUSIONS = {
+  GA: { tiers: [{ age: 62, amount: 35000 }, { age: 65, amount: 65000 }], includesInvestment: true, note: 'GA retirement income exclusion: $35k (62–64) / $65k (65+) per person, includes interest, dividends & gains' },
+  CO: { tiers: [{ age: 55, amount: 20000 }, { age: 65, amount: 24000 }], includesSs: true, note: 'CO pension/annuity/IRA subtraction: $20k (55–64) / $24k (65+) per person' },
+  KY: { tiers: [{ age: 0, amount: 31110 }], note: 'KY pension/IRA exclusion $31,110 per person' },
+  DE: { tiers: [{ age: 60, amount: 12500 }], includesInvestment: true, note: 'DE pension & eligible retirement income exclusion $12,500 per person (60+)' },
+  LA: { tiers: [{ age: 65, amount: 12000 }], note: 'LA retirement income exclusion $12,000 per person (65+)' },
+  NJ: { tiers: [{ age: 62, amount: 1 }], householdCap: { mfj: 100000, single: 75000 }, agiLimit: { mfj: 150000, single: 150000 }, includesInvestment: true, note: 'NJ pension/IRA exclusion up to $100k MFJ / $75k single at 62+ when income ≤ $150k' },
+  SC: { tiers: [{ age: 0, amount: 3000 }, { age: 65, amount: 25000 }], includesInvestment: true, note: 'SC $3k retirement deduction (<65); $10k retirement + $15k age deduction (65+) per person' },
+  VA: { tiers: [{ age: 65, amount: 12000 }], phaseout: { mfj: 75000, single: 50000 }, includesInvestment: true, note: 'VA $12k age deduction per person (65+), reduced $1 per $1 of AGI over $75k MFJ / $50k single' },
+  OK: { tiers: [{ age: 0, amount: 10000 }], note: 'OK $10,000 per person retirement income exclusion' },
+  AL: { tiers: [{ age: 65, amount: 6000 }], note: 'AL $6,000 IRA/401k exclusion per person (65+); defined-benefit pensions fully exempt' },
+  AR: { tiers: [{ age: 0, amount: 6000 }], note: 'AR $6,000 per person retirement income exemption' },
+  CT: { tiers: [{ age: 0, amount: 1e12 }], agiLimit: { mfj: 100000, single: 75000 }, note: 'CT IRA/pension income fully exempt below $100k MFJ / $75k single AGI (simplified cliff)' },
+  MT: { tiers: [{ age: 65, amount: 5500 }], includesInvestment: true, note: 'MT $5,500 senior subtraction per person (65+)' },
+  MI: { tiers: [{ age: 0, amount: 1e12 }], note: 'MI retirement/pension benefits fully deductible from 2026 (phase-in complete)' },
+};
+
+export function getStateRetirementExclusion(code) {
+  return STATE_RETIREMENT_EXCLUSIONS[code] || null;
+}
+
+// State estate / inheritance taxes (2026, simplified to an approximate average rate on the taxable excess).
+// cliff: whole estate taxed once it exceeds 105% of the exemption (NY). inheritanceRate: applied to whole
+// estate passing to children (PA lineal rate). Portability is NOT available for state exemptions.
+export const STATE_ESTATE_TAX = {
+  OR: { exemption: 1000000, rate: 0.12 },
+  MA: { exemption: 2000000, rate: 0.12 },
+  WA: { exemption: 3000000, rate: 0.2 },
+  NY: { exemption: 7350000, rate: 0.14, cliff: true },
+  IL: { exemption: 4000000, rate: 0.14 },
+  MN: { exemption: 3000000, rate: 0.13 },
+  ME: { exemption: 7000000, rate: 0.1 },
+  VT: { exemption: 5000000, rate: 0.16 },
+  RI: { exemption: 1838000, rate: 0.12 },
+  MD: { exemption: 5000000, rate: 0.16 },
+  HI: { exemption: 5490000, rate: 0.15 },
+  DC: { exemption: 4873200, rate: 0.14 },
+  CT: { exemption: 15000000, rate: 0.12 },
+  PA: { exemption: 0, rate: 0, inheritanceRate: 0.045 },
+};
+
+export function calcStateEstateTax(stateCode, estateValue, inflFactor = 1) {
+  const r = STATE_ESTATE_TAX[stateCode];
+  if (!r || estateValue <= 0) return 0;
+  if (r.inheritanceRate) return estateValue * r.inheritanceRate;
+  const ex = r.exemption * inflFactor;
+  if (estateValue <= ex) return 0;
+  if (r.cliff && estateValue > ex * 1.05) return estateValue * r.rate;
+  return (estateValue - ex) * r.rate;
+}

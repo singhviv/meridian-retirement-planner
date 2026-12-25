@@ -32,8 +32,8 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Run 10-suite financial engine tests
-        run: node tests/verify_engine.mjs
+      - name: Run 17-suite engine tests + 30 golden tax checks
+        run: node tests/verify_engine.mjs && node tests/golden_tax.mjs
 
       - name: Build static bundle
         run: npm run build

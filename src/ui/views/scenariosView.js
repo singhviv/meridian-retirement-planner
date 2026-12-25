@@ -44,7 +44,7 @@ export function renderScenariosView(root, store) {
       nlPrompt: sc.plan?.meta?.nlPrompt || '',
       successRate: mc.successRate,
       medianEnd: displayAmount(mc.medianEndingReal, inflEnd, dm),
-      lifeTax: displayAmount(sum.lifetimeTaxPlusIrmaaReal, inflEnd * 0.65, dm),
+      lifeTax: (dm === "today" ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal),
       heirLeg: displayAmount(mc.medianHeirLegacyReal ?? sum.heirAfterTaxReal, inflEnd, dm),
     };
   });

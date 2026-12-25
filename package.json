@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node server.js",
-    "test:engine": "node tests/verify_engine.mjs",
+    "test:engine": "node tests/verify_engine.mjs && node tests/golden_tax.mjs",
     "lint:rules": "npx eslint firestore.rules"
   },
   "dependencies": {

@@ -38,6 +38,7 @@ export function renderSnapshotBody(container, store) {
       <div class="snapshot-readiness">
         <div class="muted-sm">Monte Carlo Readiness</div>
         <div class="big-pct">${mc.successRate}%</div>
+        ${mc.successCi95 ? `<div class="muted-sm">95% CI ${mc.successCi95[0]}–${mc.successCi95[1]}%</div>` : ''}
       </div>
     </div>
 
@@ -54,7 +55,7 @@ export function renderSnapshotBody(container, store) {
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Lifetime Taxes + IRMAA</div>
-        <div class="kpi-value">${esc(fmtCompact(displayAmount(sum.lifetimeTaxPlusIrmaaReal, inflEnd * 0.65, dm)))}</div>
+        <div class="kpi-value">${esc(fmtCompact((dm === "today" ? sum.lifetimeTaxPlusIrmaaReal : sum.lifetimeTaxPlusIrmaaNominal)))}</div>
         <div class="kpi-sub">IRMAA: ${esc(fmtCompact(sum.lifetimeIrmaaReal))} (${sum.irmaaYears} yrs)</div>
       </div>
       <div class="kpi-card">

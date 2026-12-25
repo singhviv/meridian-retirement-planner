@@ -1,14 +1,17 @@
 import {
-  STANDARD_DEDUCTION_2026,
-  SENIOR_DEDUCTION_2026,
-  FEDERAL_BRACKETS_2026,
-  LTCG_BRACKETS_2026,
+  BASE_YEAR,
+  getTaxTable,
+  getAcaFpl,
   NIIT_THRESHOLD,
   SS_PROVISIONAL_THRESHOLDS,
-  IRMAA_TIERS_2026,
-  getFpl2026,
+  OBBBA_SENIOR_DEDUCTION,
 } from '../data/taxTables2026.js';
-import { getStateInfo, getStateTaxSchedule } from '../data/stateData.js';
+import { getStateInfo, getStateTaxSchedule, getStateRetirementExclusion } from '../data/stateData.js';
+
+// Convention used throughout this module:
+//   year      -> calendar tax year (selects the published table: 2026, 2027, later years use the latest table)
+//   inflFactor-> indexing multiplier applied to that table's dollar thresholds
+//                (1.0 for any year that has a published table; >1 for years indexed beyond the latest table)
 
 // IRS Pub 915 Provisional Income Social Security Taxability (statutorily unindexed)
 export function calcTaxableSocialSecurity(ssGross, otherAgiExclSs, taxExemptInterest, filingStatus) {
@@ -24,21 +27,46 @@ export function calcTaxableSocialSecurity(ssGross, otherAgiExclSs, taxExemptInte
   return Math.min(0.85 * ssGross, Math.min(0.5 * ssGross, base50) + excess85);
 }
 
-export function getStandardDeduction(filingStatus, primaryAge, spouseAge, spouseAlive, inflFactor) {
-  const base = STANDARD_DEDUCTION_2026[filingStatus] || STANDARD_DEDUCTION_2026.mfj;
+// Standard deduction + additional "aged 65+" amount (indexed). Excludes the OBBBA senior bonus (see below).
+export function getStandardDeduction(filingStatus, primaryAge, spouseAge, spouseAlive, inflFactor = 1, year = BASE_YEAR) {
+  const t = getTaxTable(year);
+  const base = t.standardDeduction[filingStatus] || t.standardDeduction.mfj;
   let senior = 0;
   if (filingStatus === 'mfj') {
-    if (primaryAge >= 65) senior += SENIOR_DEDUCTION_2026.mfjPerSpouse;
-    if (spouseAlive && spouseAge >= 65) senior += SENIOR_DEDUCTION_2026.mfjPerSpouse;
-  } else {
-    if (primaryAge >= 65) senior += SENIOR_DEDUCTION_2026.single;
+    if (primaryAge >= 65) senior += t.agedAddOn.mfjPerSpouse;
+    if (spouseAlive && spouseAge >= 65) senior += t.agedAddOn.mfjPerSpouse;
+  } else if (primaryAge >= 65) {
+    senior += t.agedAddOn.single;
   }
   return (base + senior) * inflFactor;
 }
 
-export function calcFederalOrdinaryTax(taxableOrdinary, filingStatus, inflFactor) {
+// OBBBA $6,000 per-person senior deduction (2025-2028), 6% MAGI phase-out, not indexed.
+export function calcSeniorBonusDeduction({ filingStatus, primaryAge, spouseAge, spouseAlive, magi, year = BASE_YEAR }) {
+  const cfg = OBBBA_SENIOR_DEDUCTION;
+  if (year < cfg.firstYear || year > cfg.lastYear) return 0;
+  let eligible = primaryAge >= 65 ? 1 : 0;
+  if (filingStatus === 'mfj' && spouseAlive && spouseAge >= 65) eligible += 1;
+  if (!eligible) return 0;
+  const start = cfg.phaseoutStart[filingStatus] || cfg.phaseoutStart.mfj;
+  const reductionEach = Math.max(0, (Number(magi) || 0) - start) * cfg.phaseoutRate;
+  return eligible * Math.max(0, cfg.perPerson - reductionEach);
+}
+
+export function getFederalBrackets(filingStatus, year = BASE_YEAR) {
+  const t = getTaxTable(year);
+  return t.federalBrackets[filingStatus] || t.federalBrackets.mfj;
+}
+
+// Taxable-income ceiling of the bracket with the given rate (e.g. 0.12)
+export function getBracketCeiling(rate, filingStatus, inflFactor = 1, year = BASE_YEAR) {
+  const b = getFederalBrackets(filingStatus, year).find((x) => Math.abs(x.rate - rate) < 0.001);
+  return b ? b.max * inflFactor : Infinity;
+}
+
+export function calcFederalOrdinaryTax(taxableOrdinary, filingStatus, inflFactor = 1, year = BASE_YEAR) {
   if (taxableOrdinary <= 0) return { tax: 0, marginalRate: 0.10 };
-  const brackets = FEDERAL_BRACKETS_2026[filingStatus] || FEDERAL_BRACKETS_2026.mfj;
+  const brackets = getFederalBrackets(filingStatus, year);
   let tax = 0;
   let prev = 0;
   let marginalRate = 0.10;
@@ -57,9 +85,10 @@ export function calcFederalOrdinaryTax(taxableOrdinary, filingStatus, inflFactor
 }
 
 // Long-term capital gains & qualified dividends stacked on top of ordinary taxable income
-export function calcLtcgTax(ltcgIncome, taxableOrdinary, filingStatus, inflFactor) {
+export function calcLtcgTax(ltcgIncome, taxableOrdinary, filingStatus, inflFactor = 1, year = BASE_YEAR) {
   if (ltcgIncome <= 0) return 0;
-  const brackets = LTCG_BRACKETS_2026[filingStatus] || LTCG_BRACKETS_2026.mfj;
+  const t = getTaxTable(year);
+  const brackets = t.ltcgBrackets[filingStatus] || t.ltcgBrackets.mfj;
   let tax = 0;
   let cursor = Math.max(0, taxableOrdinary);
   let remaining = ltcgIncome;
@@ -82,7 +111,8 @@ export function calcNiit(magi, netInvestmentIncome, filingStatus) {
   return Math.min(netInvestmentIncome, magi - threshold) * NIIT_THRESHOLD.rate;
 }
 
-// Detailed progressive state tax engine (2026 schedules for CA, NY, NJ, OR, MN, HI, DC, MA, WA; accurate flat/exempt for others)
+// Detailed progressive state tax engine (2026 schedules for CA, NY, NJ, OR, MN, HI, DC, MA, WA;
+// flat/exempt for others) + age-based retirement-income exclusions for states that have them.
 export function calcStateTaxDetailed({
   stateCode,
   filingStatus = 'mfj',
@@ -96,6 +126,8 @@ export function calcStateTaxDetailed({
   ltcgIncome = 0,
   taxableSs = 0,
   standardDeduction = 0,
+  hsaAddBack = 0,
+  federalAgi = 0,
 }) {
   const st = getStateInfo(stateCode);
   const sched = getStateTaxSchedule(stateCode);
@@ -110,11 +142,12 @@ export function calcStateTaxDetailed({
       tax,
       marginalRate: excess > 0 ? sched.ltcgOnlySurtax.rate : 0,
       effectiveRate: ltcgIncome > 0 ? tax / ltcgIncome : 0,
+      retirementExclusion: 0,
     };
   }
 
   if (!st || (st.rate <= 0 && !sched)) {
-    return { tax: 0, marginalRate: 0, effectiveRate: 0 };
+    return { tax: 0, marginalRate: 0, effectiveRate: 0, retirementExclusion: 0 };
   }
 
   let iraTaxable = st.iraExempt ? 0 : iraAndConversionIncome;
@@ -126,14 +159,36 @@ export function calcStateTaxDetailed({
     iraTaxable = Math.max(0, iraTaxable - excl);
   }
 
-  let stateGross = ordinaryExclIraAndSs + ltcgIncome + iraTaxable;
-  if (!st.ssExempt) stateGross += taxableSs;
+  let ssTaxable = st.ssExempt ? 0 : taxableSs;
+
+  // Generic age-based retirement-income exclusion (GA, CO, KY, DE, LA, MI, NJ, SC, VA, OK, etc.)
+  let retirementExclusion = 0;
+  const rex = getStateRetirementExclusion(stateCode);
+  if (rex && !(rex.agiLimit && federalAgi > rex.agiLimit[status] * (rex.indexed ? inflFactor : 1))) {
+    const people = [primaryAge, status === 'mfj' && spouseAlive ? spouseAge : null].filter((a) => a != null);
+    let perPersonCap = 0;
+    for (const age of people) {
+      let cap = 0;
+      for (const tier of rex.tiers) if (age >= tier.age) cap = tier.amount;
+      perPersonCap += cap;
+    }
+    const capTotal = perPersonCap * (rex.indexed ? inflFactor : 1);
+    if (capTotal > 0) {
+      // Eligible income: IRA/pension (+ SS where taxable) (+ investment income where the state includes it)
+      let eligible = iraTaxable + (rex.includesSs ? ssTaxable : 0);
+      if (rex.includesInvestment) eligible += ltcgIncome + Math.max(0, ordinaryExclIraAndSs);
+      retirementExclusion = Math.min(capTotal, Math.max(0, eligible));
+    }
+  }
+
+  let stateGross = ordinaryExclIraAndSs + ltcgIncome + iraTaxable + ssTaxable + Math.max(0, hsaAddBack) - retirementExclusion;
+  stateGross = Math.max(0, stateGross);
 
   if (sched?.brackets) {
     const brackets = sched.brackets[status] || sched.brackets.mfj;
     const stateStdDed = ((sched.stdDed?.[status]) || 0) * inflFactor;
     const taxable = Math.max(0, stateGross - stateStdDed);
-    if (taxable <= 0) return { tax: 0, marginalRate: brackets[0]?.rate || 0, effectiveRate: 0 };
+    if (taxable <= 0) return { tax: 0, marginalRate: brackets[0]?.rate || 0, effectiveRate: 0, retirementExclusion };
 
     let tax = 0;
     let prev = 0;
@@ -150,7 +205,7 @@ export function calcStateTaxDetailed({
       }
     }
 
-    // Optional state millionaire surtax (e.g., CA 1% Prop 63/1 > $1M unindexed; MA 4% > $1.083M indexed)
+    // Optional state millionaire surtax (e.g., CA 1% Prop 63 > $1M unindexed; MA 4% > $1.083M indexed)
     if (sched.surtax) {
       const thresh = sched.surtax.threshold * (sched.surtax.indexed ? inflFactor : 1);
       if (taxable > thresh) {
@@ -170,6 +225,7 @@ export function calcStateTaxDetailed({
       tax,
       marginalRate,
       effectiveRate: stateGross > 0 ? tax / stateGross : 0,
+      retirementExclusion,
     };
   }
 
@@ -180,6 +236,7 @@ export function calcStateTaxDetailed({
     tax,
     marginalRate: net > 0 ? st.rate : 0,
     effectiveRate: stateGross > 0 ? tax / stateGross : 0,
+    retirementExclusion,
   };
 }
 
@@ -188,9 +245,10 @@ export function calcStateTax(params) {
 }
 
 // 2-year Medicare IRMAA lookup (returns annual surcharge across enrolled persons)
-export function calcIrmaa(lookbackMagi, filingStatus, enrolledCount, inflFactor) {
+export function calcIrmaa(lookbackMagi, filingStatus, enrolledCount, inflFactor = 1, year = BASE_YEAR, surchargeIdx = null) {
   if (enrolledCount <= 0) return { tier: 0, surcharge: 0, nextCliff: null };
-  const tiers = IRMAA_TIERS_2026[filingStatus] || IRMAA_TIERS_2026.mfj;
+  const t = getTaxTable(year);
+  const tiers = t.irmaa[filingStatus] || t.irmaa.mfj;
   let matched = tiers[0];
   let nextCliff = null;
   for (let i = 0; i < tiers.length; i++) {
@@ -203,10 +261,18 @@ export function calcIrmaa(lookbackMagi, filingStatus, enrolledCount, inflFactor)
   }
   return {
     tier: matched.tier,
-    surcharge: matched.annualPerPerson * inflFactor * enrolledCount,
+    surcharge: matched.annualPerPerson * (surchargeIdx ?? inflFactor) * enrolledCount,
     nextCliff,
   };
 }
+
+export function getIrmaaTiers(filingStatus, year = BASE_YEAR) {
+  const t = getTaxTable(year);
+  return t.irmaa[filingStatus] || t.irmaa.mfj;
+}
+
+// State early-distribution penalty add-ons (CA 2.5% on IRA/401k early distributions; others 0)
+const STATE_EARLY_WD_PENALTY = { CA: 0.025 };
 
 // Compute full annual tax breakdown
 export function computeAnnualTaxes({
@@ -216,31 +282,47 @@ export function computeAnnualTaxes({
   spouseAge,
   spouseAlive,
   dependentsCount = 0,
-  inflFactor,
+  inflFactor = 1,
+  year = BASE_YEAR,
   wagesAndOrdinary,
   iraAndRothConv,
   ltcgIncome,
   ssGross,
   taxExemptIncome = 0,
+  netInvestmentOrdinary = 0, // interest + taxable rental income already inside wagesAndOrdinary (for NIIT)
+  penaltyIncome = 0, // early distributions subject to the 10% additional tax
+  hsaPenaltyIncome = 0, // non-qualified HSA distributions before 65 (20% additional tax)
+  hsaStateAddBack = 0,
+  stateInflFactor = null, // indexing for 2026-based state schedules (defaults to inflFactor)
+  federalRateBump = 0, // tax-law sunset/increase scenario: extra rate on ordinary income above the 10% bracket
 }) {
   const otherAgiExclSs = wagesAndOrdinary + iraAndRothConv + ltcgIncome;
   const taxableSs = calcTaxableSocialSecurity(ssGross, otherAgiExclSs, taxExemptIncome, filingStatus);
   const agi = otherAgiExclSs + taxableSs;
-  const magi = agi + taxExemptIncome;
+  const magi = agi + taxExemptIncome; // IRMAA MAGI (AGI + tax-exempt interest)
+  const acaMagi = magi + Math.max(0, ssGross - taxableSs); // ACA MAGI adds back non-taxable Social Security
 
-  const stdDed = getStandardDeduction(filingStatus, primaryAge, spouseAge, spouseAlive, inflFactor);
+  const baseStdDed = getStandardDeduction(filingStatus, primaryAge, spouseAge, spouseAlive, inflFactor, year);
+  const seniorBonus = calcSeniorBonusDeduction({ filingStatus, primaryAge, spouseAge, spouseAlive, magi: agi, year });
+  const stdDed = baseStdDed + seniorBonus;
   const ordinaryGross = wagesAndOrdinary + iraAndRothConv + taxableSs;
   const taxableOrdinary = Math.max(0, ordinaryGross - stdDed);
   const unusedDed = Math.max(0, stdDed - ordinaryGross);
   const taxableLtcg = Math.max(0, ltcgIncome - unusedDed);
 
-  const fedOrd = calcFederalOrdinaryTax(taxableOrdinary, filingStatus, inflFactor);
-  const ltcgTax = calcLtcgTax(taxableLtcg, taxableOrdinary, filingStatus, inflFactor);
-  const niit = calcNiit(magi, ltcgIncome, filingStatus);
+  const fedOrd = calcFederalOrdinaryTax(taxableOrdinary, filingStatus, inflFactor, year);
+  if (federalRateBump > 0) {
+    const tenCeil = getBracketCeiling(0.1, filingStatus, inflFactor, year);
+    const above = Math.max(0, taxableOrdinary - tenCeil);
+    fedOrd.tax += above * federalRateBump;
+    if (above > 0) fedOrd.marginalRate += federalRateBump;
+  }
+  const ltcgTax = calcLtcgTax(taxableLtcg, taxableOrdinary, filingStatus, inflFactor, year);
+  const niit = calcNiit(magi, ltcgIncome + Math.max(0, netInvestmentOrdinary), filingStatus);
   const stateRes = calcStateTaxDetailed({
     stateCode,
     filingStatus,
-    inflFactor,
+    inflFactor: stateInflFactor ?? inflFactor,
     primaryAge,
     spouseAge,
     spouseAlive,
@@ -249,29 +331,47 @@ export function computeAnnualTaxes({
     iraAndConversionIncome: iraAndRothConv,
     ltcgIncome,
     taxableSs,
-    standardDeduction: stdDed,
+    standardDeduction: baseStdDed,
+    hsaAddBack: hsaStateAddBack,
+    federalAgi: agi,
   });
   const stateTax = stateRes.tax;
 
-  const federalTax = fedOrd.tax + ltcgTax + niit;
-  const totalTax = federalTax + stateTax;
+  const pen = Math.max(0, penaltyIncome);
+  const federalPenalty = pen * 0.10 + Math.max(0, hsaPenaltyIncome) * 0.20;
+  const statePenalty = pen * (STATE_EARLY_WD_PENALTY[stateCode] || 0);
+  const earlyWdPenalty = federalPenalty + statePenalty;
+
+  const federalTax = fedOrd.tax + ltcgTax + niit + federalPenalty;
+  const totalTax = federalTax + stateTax + statePenalty;
   const effectiveRate = magi > 0 ? totalTax / magi : 0;
+
+  // Marginal federal rate on the next $ of qualified LTCG (0/15/20%)
+  const t = getTaxTable(year);
+  const ltcgBr = t.ltcgBrackets[filingStatus] || t.ltcgBrackets.mfj;
+  const top = taxableOrdinary + taxableLtcg;
+  const ltcgMarginal = (ltcgBr.find((b) => top < (b.max === Infinity ? Infinity : b.max * inflFactor)) || ltcgBr[ltcgBr.length - 1]).rate;
 
   return {
     taxableSs,
     agi,
     magi,
+    acaMagi,
     stdDed,
+    seniorBonusDeduction: seniorBonus,
     taxableOrdinary,
     taxableLtcg,
     federalOrdinaryTax: fedOrd.tax,
     ltcgTax,
     niit,
+    earlyWdPenalty,
     federalTax,
-    stateTax,
+    stateTax: stateTax + statePenalty,
+    stateRetirementExclusion: stateRes.retirementExclusion || 0,
     stateMarginalRate: stateRes.marginalRate,
     stateEffectiveRate: stateRes.effectiveRate,
     combinedMarginalRate: fedOrd.marginalRate + stateRes.marginalRate,
+    ltcgMarginalRate: ltcgMarginal,
     totalTax,
     marginalRate: fedOrd.marginalRate,
     effectiveRate,
@@ -282,17 +382,19 @@ export function computeAnnualTaxes({
 // Step 1: Taxable SS + Baseline income -> current taxable & MAGI
 // Step 2: Target Federal bracket ceiling (12%, 22%, or 24%)
 // Step 3: Optional Medicare IRMAA cliff cap (Tier 1 or Tier 2) minus configurable safety buffer
-// Step 4 (Optional): Pre-65 ACA 400% FPL cliff cap minus buffer for early retirees
+// Step 4 (Optional): Pre-65 ACA 400% FPL cliff cap minus buffer (on ACA MAGI incl. untaxed SS)
 export function computeRothHeadroom({
   policy,
   filingStatus,
   primaryAge,
   spouseAge,
   spouseAlive,
-  inflFactor,
+  inflFactor = 1,
+  year = BASE_YEAR,
   baselineOrdinary,
   ltcgIncome,
   ssGross,
+  taxExemptIncome = 0,
   irmaaBuffer = 4000,
   acaCliffCap = Infinity,
   preTaxAvailable = 0,
@@ -301,9 +403,8 @@ export function computeRothHeadroom({
     return { recommendedConversion: 0, bracketCap: 0, irmaaCap: Infinity, limiter: 'Policy Off' };
   }
 
-  const brackets = FEDERAL_BRACKETS_2026[filingStatus] || FEDERAL_BRACKETS_2026.mfj;
-  const irmaaTiers = IRMAA_TIERS_2026[filingStatus] || IRMAA_TIERS_2026.mfj;
-  const stdDed = getStandardDeduction(filingStatus, primaryAge, spouseAge, spouseAlive, inflFactor);
+  const brackets = getFederalBrackets(filingStatus, year);
+  const irmaaTiers = getIrmaaTiers(filingStatus, year);
 
   let targetRate = 0.22;
   let irmaaTierCap = null;
@@ -311,12 +412,12 @@ export function computeRothHeadroom({
     targetRate = 0.12;
   } else if (policy === 'fill22_irmaa1') {
     targetRate = 0.22;
-    irmaaTierCap = 0; // keep MAGI under Tier 1 cliff ($218k MFJ)
+    irmaaTierCap = 0; // keep MAGI under Tier 1 cliff
   } else if (policy === 'fill22_full') {
     targetRate = 0.22;
   } else if (policy === 'fill24_irmaa2') {
     targetRate = 0.24;
-    irmaaTierCap = 1; // keep MAGI under Tier 2 cliff ($274k MFJ)
+    irmaaTierCap = 1; // keep MAGI under Tier 2 cliff
   } else if (policy === 'fill24_full') {
     targetRate = 0.24;
   }
@@ -324,41 +425,52 @@ export function computeRothHeadroom({
   const targetBracket = brackets.find((b) => Math.abs(b.rate - targetRate) < 0.001) || brackets[2];
   const bracketTaxableLimit = targetBracket.max * inflFactor;
 
-  // Iterative solve because conversion can pull additional Social Security into taxable income
-  let currentTaxableSs = calcTaxableSocialSecurity(ssGross, baselineOrdinary + ltcgIncome, 0, filingStatus);
-  let roomByBracket = Math.max(0, bracketTaxableLimit + stdDed - (baselineOrdinary + currentTaxableSs));
+  const dedFor = (conv) => {
+    const tSs = calcTaxableSocialSecurity(ssGross, baselineOrdinary + ltcgIncome + conv, taxExemptIncome, filingStatus);
+    const agi = baselineOrdinary + ltcgIncome + conv + tSs;
+    return {
+      tSs,
+      ded:
+        getStandardDeduction(filingStatus, primaryAge, spouseAge, spouseAlive, inflFactor, year) +
+        calcSeniorBonusDeduction({ filingStatus, primaryAge, spouseAge, spouseAlive, magi: agi, year }),
+    };
+  };
 
   let irmaaLimitMagi = Infinity;
   const isInIrmaaWindow = primaryAge >= 63 || (spouseAlive && spouseAge >= 63);
   if (irmaaTierCap !== null && isInIrmaaWindow) {
     irmaaLimitMagi = Math.max(0, irmaaTiers[irmaaTierCap].max * inflFactor - irmaaBuffer * inflFactor);
   }
-  let roomByIrmaa =
-    irmaaLimitMagi === Infinity
-      ? Infinity
-      : Math.max(0, irmaaLimitMagi - (baselineOrdinary + ltcgIncome + currentTaxableSs));
 
-  let roomByAca =
-    acaCliffCap === Infinity
-      ? Infinity
-      : Math.max(0, acaCliffCap - (baselineOrdinary + ltcgIncome + currentTaxableSs));
-
-  let conv = Math.min(preTaxAvailable, roomByBracket, roomByIrmaa, roomByAca);
-
-  // Refine for SS torpedo interaction
-  for (let i = 0; i < 2; i++) {
-    const newTaxableSs = calcTaxableSocialSecurity(ssGross, baselineOrdinary + ltcgIncome + conv, 0, filingStatus);
-    roomByBracket = Math.max(0, bracketTaxableLimit + stdDed - (baselineOrdinary + newTaxableSs));
+  let conv = 0;
+  let roomByBracket = 0;
+  let roomByIrmaa = Infinity;
+  let roomByAca = Infinity;
+  // Iterative solve: conversions pull extra Social Security into taxable income and shrink the senior deduction
+  for (let i = 0; i < 4; i++) {
+    const { tSs, ded } = dedFor(conv);
+    roomByBracket = Math.max(0, bracketTaxableLimit + ded - (baselineOrdinary + tSs));
     roomByIrmaa =
       irmaaLimitMagi === Infinity
         ? Infinity
-        : Math.max(0, irmaaLimitMagi - (baselineOrdinary + ltcgIncome + newTaxableSs));
+        : Math.max(0, irmaaLimitMagi - (baselineOrdinary + ltcgIncome + tSs + taxExemptIncome));
     roomByAca =
       acaCliffCap === Infinity
         ? Infinity
-        : Math.max(0, acaCliffCap - (baselineOrdinary + ltcgIncome + newTaxableSs));
+        : Math.max(0, acaCliffCap - (baselineOrdinary + ltcgIncome + ssGross + taxExemptIncome));
     conv = Math.max(0, Math.min(preTaxAvailable, roomByBracket, roomByIrmaa, roomByAca));
   }
+
+  // Informational: qualified gains pushed from the 0% into the 15% LTCG bracket by the conversion
+  const t = getTaxTable(year);
+  const zeroCap = ((t.ltcgBrackets[filingStatus] || t.ltcgBrackets.mfj)[0].max) * inflFactor;
+  const before = dedFor(0);
+  const after = dedFor(conv);
+  const ordBefore = Math.max(0, baselineOrdinary + before.tSs - before.ded);
+  const ordAfter = Math.max(0, baselineOrdinary + conv + after.tSs - after.ded);
+  const zeroUsedBefore = Math.min(ltcgIncome, Math.max(0, zeroCap - ordBefore));
+  const zeroUsedAfter = Math.min(ltcgIncome, Math.max(0, zeroCap - ordAfter));
+  const ltcgBumped = Math.max(0, zeroUsedBefore - zeroUsedAfter);
 
   let limiter = `${Math.round(targetRate * 100)}% Bracket`;
   if (roomByAca < Math.min(roomByBracket, roomByIrmaa) && acaCliffCap !== Infinity) {
@@ -374,56 +486,90 @@ export function computeRothHeadroom({
     bracketRoom: Math.round(roomByBracket),
     irmaaRoom: roomByIrmaa === Infinity ? null : Math.round(roomByIrmaa),
     acaRoom: roomByAca === Infinity ? null : Math.round(roomByAca),
+    ltcgBumped: Math.round(ltcgBumped),
     limiter,
   };
 }
 
-// Pre-65 ACA Benchmark Premium & Official 2026 400% FPL Subsidy Cliff Estimator
+// ACA federal default age-rating curve (45 CFR 147.102), ratio vs age 21
+export function getAcaAgeFactor(age) {
+  const a = Math.round(Number(age) || 40);
+  if (a <= 20) return 0.765;
+  if (a <= 24) return 1.0;
+  const pts = [
+    [24, 1.0], [25, 1.004], [30, 1.135], [35, 1.222], [40, 1.278], [45, 1.444],
+    [50, 1.786], [55, 2.135], [60, 2.714], [64, 3.0],
+  ];
+  if (a >= 64) return 3.0;
+  for (let i = 1; i < pts.length; i++) {
+    if (a <= pts[i][0]) {
+      const [a0, f0] = pts[i - 1];
+      const [a1, f1] = pts[i];
+      return f0 + ((a - a0) / (a1 - a0)) * (f1 - f0);
+    }
+  }
+  return 3.0;
+}
+
+export function getAcaApplicablePct(fplPct, year = BASE_YEAR) {
+  const bands = getTaxTable(year).acaApplicablePct;
+  if (fplPct <= bands[0].to) return bands[0].start;
+  for (const b of bands) {
+    if (fplPct <= b.to) {
+      const t = (fplPct - b.from) / Math.max(1, b.to - b.from);
+      return b.start + t * (b.end - b.start);
+    }
+  }
+  return null; // above 400% FPL -> no subsidy
+}
+
+// National-average 2026 benchmark (second-lowest-cost silver) premium for a 40-year-old, per month (KFF)
+export const ACA_BENCHMARK_40_MONTHLY_2026 = 625;
+
+// Pre-65 ACA Benchmark Premium (age-rated) & 400% FPL Subsidy Cliff Estimator
 export function calcAcaAnnualCost({
   magi,
   householdSize,
   adultsCovered,
+  adultAges = null,
   bridgeType,
-  inflFactor,
+  inflFactor = 1,
+  premiumIdx = null,
+  fplIdx = null,
+  year = BASE_YEAR,
   gapYearIndex,
   stateCode = '',
+  benchmark40Monthly = ACA_BENCHMARK_40_MONTHLY_2026,
 }) {
   const hhSize = Math.max(1, Math.round(Number(householdSize) || 1));
-  const fpl = getFpl2026(hhSize, stateCode) * inflFactor;
+  const pIdx = premiumIdx ?? inflFactor;
+  const fpl = getAcaFpl(year, hhSize, stateCode) * (fplIdx ?? inflFactor);
   const fpl400 = fpl * 4;
   if (adultsCovered <= 0) {
-    return { premium: 0, subsidy: 0, fpl, fpl400, fplPct: 0, overCliff: false, householdSize: hhSize };
+    return { premium: 0, subsidy: 0, fpl, fpl400, fplPct: 0, overCliff: false, householdSize: hhSize, benchmark: 0, applicablePct: null };
   }
   const fplPct = fpl > 0 ? (magi / fpl) * 100 : 0;
 
-  // 2026 unsubsidized benchmark Silver ~ $11,400/adult (late-50s/early-60s age-rated)
-  const silverFull = 11400 * adultsCovered * inflFactor;
-  const bronzeFull = 8400 * adultsCovered * inflFactor;
-  const cobraFull = 10800 * adultsCovered * inflFactor;
-  const spousePlanFull = 4200 * adultsCovered * inflFactor;
+  // Age-rated benchmark silver for each covered adult (falls back to age 60 when ages unknown)
+  const ages = Array.isArray(adultAges) && adultAges.length ? adultAges.slice(0, adultsCovered) : Array(adultsCovered).fill(60);
+  const yearlyBench40 = (Number(benchmark40Monthly) || ACA_BENCHMARK_40_MONTHLY_2026) * 12;
+  const silverFull = ages.reduce((s, a) => s + (yearlyBench40 * getAcaAgeFactor(a)) / getAcaAgeFactor(40), 0) * pIdx;
+  const bronzeFull = silverFull * 0.76;
+  const cobraFull = 10800 * adultsCovered * pIdx;
+  const spousePlanFull = 4200 * adultsCovered * pIdx;
 
   if (bridgeType === 'spouse_plan') {
-    return { premium: spousePlanFull, subsidy: 0, fpl, fpl400, fplPct, overCliff: false, householdSize: hhSize };
+    return { premium: spousePlanFull, subsidy: 0, fpl, fpl400, fplPct, overCliff: false, householdSize: hhSize, benchmark: silverFull, applicablePct: null };
   }
   if (bridgeType === 'cobra' && gapYearIndex < 2) {
     // COBRA lasts max 18 months (1.5 years), then transitions to ACA Marketplace
-    return { premium: cobraFull, subsidy: 0, fpl, fpl400, fplPct, overCliff: false, householdSize: hhSize };
+    return { premium: cobraFull, subsidy: 0, fpl, fpl400, fplPct, overCliff: false, householdSize: hhSize, benchmark: silverFull, applicablePct: null };
   }
 
-  // Post-2025 ACA Premium Tax Credit rules (Rev. Proc. 2025-25 / 2026-26):
-  // Hard 400% FPL subsidy cliff ($1 over = $0 subsidy); expected contribution 2.1%–9.96% up to 400% FPL.
+  // Post-2025 ACA Premium Tax Credit rules: hard 400% FPL cliff; applicable % interpolated within bands
   const overCliff = magi > fpl400;
-  let maxContrib = Infinity;
-  if (!overCliff) {
-    const pct =
-      fplPct <= 133 ? 0.021
-      : fplPct <= 150 ? 0.035
-      : fplPct <= 200 ? 0.055
-      : fplPct <= 250 ? 0.075
-      : fplPct <= 300 ? 0.088
-      : 0.0996;
-    maxContrib = magi * pct;
-  }
+  const pct = overCliff ? null : getAcaApplicablePct(fplPct, year);
+  const maxContrib = pct == null ? Infinity : magi * pct;
 
   const benchmarkSubsidy = overCliff ? 0 : Math.max(0, silverFull - maxContrib);
   const rawPlan = bridgeType === 'aca_bronze_hsa' ? bronzeFull : silverFull;
@@ -437,5 +583,7 @@ export function calcAcaAnnualCost({
     fplPct,
     overCliff,
     householdSize: hhSize,
+    benchmark: silverFull,
+    applicablePct: pct,
   };
 }

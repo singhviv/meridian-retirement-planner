@@ -313,9 +313,21 @@ function fmtCompactSimple(val) {
 }
 
 // 2a. Compare all 4 Account Drawdown Orders (WHERE to pull from — keeps active Spending Policy & 3-Bucket constant)
+// Full-engine MC is heavier than the old flow replay → memoize per plan and use common random numbers
+// (same seed for every option) with 150 trials so option-vs-option differences are not sampling noise.
+const _cmpMemo = new Map();
+function memoCompare(tag, plan, fn) {
+  const key = tag + JSON.stringify(plan);
+  if (_cmpMemo.has(key)) return _cmpMemo.get(key);
+  if (_cmpMemo.size > 12) _cmpMemo.clear();
+  const v = fn();
+  _cmpMemo.set(key, v);
+  return v;
+}
+
 export function compareDrawdownOrders(plan) {
-  return DRAWDOWN_ORDERS.map((m) => {
-    const mc = runMonteCarlo(plan, { drawdownOrderOverride: m.id, trials: 200 });
+  return memoCompare('dd', plan, () => DRAWDOWN_ORDERS.map((m) => {
+    const mc = runMonteCarlo(plan, { drawdownOrderOverride: m.id, trials: 150 });
     const crashes = runHistoricalCrashStressTests(plan, { drawdownOrderOverride: m.id });
     const c2000 = crashes.find((c) => c.id === '2000_lost_decade');
     const c1966 = crashes.find((c) => c.id === '1966_stagflation');
@@ -331,13 +343,13 @@ export function compareDrawdownOrders(plan) {
       end2000Real: c2000?.endingPortfolioReal ?? 0,
       end1966Real: c1966?.endingPortfolioReal ?? 0,
     };
-  });
+  }));
 }
 
 // 2b. Compare all 3 Dynamic Spending Policies (HOW MUCH to spend — Fixed vs Guyton-Klinger vs Risk-Based Guardrails)
 export function compareSpendingPolicies(plan) {
-  return SPENDING_POLICIES.map((pol) => {
-    const mc = runMonteCarlo(plan, { spendingPolicyOverride: pol.id, trials: 200 });
+  return memoCompare('sp', plan, () => SPENDING_POLICIES.map((pol) => {
+    const mc = runMonteCarlo(plan, { spendingPolicyOverride: pol.id, trials: 150 });
     const crashes = runHistoricalCrashStressTests(plan, { spendingPolicyOverride: pol.id });
     const c2000 = crashes.find((c) => c.id === '2000_lost_decade');
     const c1966 = crashes.find((c) => c.id === '1966_stagflation');
@@ -352,7 +364,7 @@ export function compareSpendingPolicies(plan) {
       end2000Real: c2000?.endingPortfolioReal ?? 0,
       end1966Real: c1966?.endingPortfolioReal ?? 0,
     };
-  });
+  }));
 }
 
 // Legacy alias kept for compatibility
