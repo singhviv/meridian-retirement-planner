@@ -1013,7 +1013,10 @@ export function initHoverHelp(store) {
     card.innerHTML = `
       <div class="hh-header">
         <span class="hh-title"><span>💡</span><span>${esc(entry.title)}</span></span>
-        <span class="hh-cat">${esc(entry.category || 'Explainability')}</span>
+        <div class="help-header-right">
+          <span class="hh-cat">${esc(entry.category || 'Explainability')}</span>
+          <button type="button" class="help-close-btn" aria-label="Close">✕</button>
+        </div>
       </div>
       <div class="hh-tldr-box">
         <span class="hh-tldr-tag">⚡ TL;DR</span>${esc(entry.tldr)}
@@ -1044,8 +1047,22 @@ export function initHoverHelp(store) {
       </a>
     `;
 
+    card.querySelector('.help-close-btn')?.addEventListener('click', () => {
+      card.hidden = true;
+      clearHighlight();
+    });
+
     card.style.maxHeight = '';
     card.hidden = false;
+
+    if (window.innerWidth <= 780) {
+      card.classList.add('mobile-docked');
+      card.style.left = '';
+      card.style.top = '';
+      return;
+    }
+    card.classList.remove('mobile-docked');
+
     const rect = targetEl.getBoundingClientRect();
     const cardW = 440;
     let left = rect.left + Math.min(40, rect.width * 0.2);
@@ -1075,6 +1092,27 @@ export function initHoverHelp(store) {
     card.style.top = `${top}px`;
   };
 
+  const inspectEl = (target) => {
+    const explicit = target.closest('[data-help]');
+    if (explicit) {
+      const key = explicit.getAttribute('data-help');
+      const entry = HELP_CATALOG[key];
+      if (entry) {
+        renderTooltip(explicit, entry);
+        return true;
+      }
+    }
+    const fallbackTarget = target.closest('.field, .slider-group, .strategy-card, .card');
+    if (fallbackTarget) {
+      const fb = buildContextualFallback(fallbackTarget, store);
+      if (fb) {
+        renderTooltip(fallbackTarget, fb);
+        return true;
+      }
+    }
+    return false;
+  };
+
   const scheduleHide = () => {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
@@ -1085,27 +1123,31 @@ export function initHoverHelp(store) {
 
   document.addEventListener('mouseover', (e) => {
     if (!store.hoverHelp) return;
+    if (window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches) return;
     if (card.contains(e.target)) return;
+    inspectEl(e.target);
+  });
 
-    const explicit = e.target.closest('[data-help]');
-    if (explicit) {
-      const key = explicit.getAttribute('data-help');
-      const entry = HELP_CATALOG[key];
-      if (entry) {
-        renderTooltip(explicit, entry);
-        return;
-      }
-    }
-
-    const fallbackTarget = e.target.closest('.field, .slider-group, .strategy-card, .card');
-    if (fallbackTarget) {
-      const fb = buildContextualFallback(fallbackTarget, store);
-      if (fb) renderTooltip(fallbackTarget, fb);
+  // Tap-to-inspect on iPhone / touch devices
+  document.addEventListener('click', (e) => {
+    if (!store.hoverHelp) return;
+    if (card.contains(e.target)) return;
+    const isTouchCtx = window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches;
+    if (!isTouchCtx) return;
+    if (e.target.closest('.topbar, .mobile-tabbar, .sidebar, .tabs, .watch-demo-btn, a[href], #hover-help-banner')) return;
+    const root = document.getElementById('view-root');
+    if (!root || !root.contains(e.target)) return;
+    if (inspectEl(e.target)) {
+      e.preventDefault();
+    } else {
+      card.hidden = true;
+      clearHighlight();
     }
   });
 
   document.addEventListener('mouseout', (e) => {
     if (!store.hoverHelp) return;
+    if (window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches) return;
     const next = e.relatedTarget;
     if (next && card.contains(next)) return;
     if (activeHoverEl && next && activeHoverEl.contains(next)) return;
@@ -1113,7 +1155,10 @@ export function initHoverHelp(store) {
   });
 
   card.addEventListener('mouseenter', () => clearTimeout(hideTimer));
-  card.addEventListener('mouseleave', () => scheduleHide());
+  card.addEventListener('mouseleave', () => {
+    if (window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches) return;
+    scheduleHide();
+  });
 
   // '?' keyboard shortcut to toggle Hover Help mode (when not typing in an input)
   document.addEventListener('keydown', (e) => {

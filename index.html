@@ -3,14 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#146148" />
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Meridian" />
+  <meta name="format-detection" content="telephone=no" />
   <title>Meridian — Retirement Planner</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
@@ -174,12 +176,14 @@
 
           <button type="button" id="btn-hover-help" class="btn btn-sm btn-ghost hover-help-toggle" data-help="topbar-hoverhelp" data-no-calc title="Toggle 5-Layer Hover Help (?)">
             <span class="hh-bulb" aria-hidden="true">💡</span>
-            <span id="hover-help-label">Hover Help: OFF</span>
+            <span id="hover-help-label" class="desktop-lbl">Hover Help: OFF</span>
+            <span class="mobile-lbl">Help</span>
           </button>
 
           <button type="button" id="btn-calc-help" class="btn btn-sm btn-ghost calc-help-toggle" data-help="topbar-calchelp" data-no-calc title="Toggle Calculation Help (c) — inspect formulas, rationale &amp; assumptions">
             <span class="hh-bulb" aria-hidden="true">🧮</span>
-            <span id="calc-help-label">Calculation Help: OFF</span>
+            <span id="calc-help-label" class="desktop-lbl">Calculation Help: OFF</span>
+            <span class="mobile-lbl">fx</span>
           </button>
 
           <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary" data-help="topbar-backup" data-no-calc>Save / Load</button>
@@ -218,6 +222,7 @@
         <div class="demo-banner-actions">
           <button type="button" class="btn btn-sm btn-primary" id="btn-enter-my-numbers">Enter My Numbers</button>
           <button type="button" class="btn btn-sm btn-secondary" id="btn-start-blank">Start Blank</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-demo-ios-install" hidden>📱 Install iPhone App</button>
           <button type="button" class="btn-close-banner" id="btn-dismiss-demo" aria-label="Dismiss banner">×</button>
         </div>
       </div>
@@ -237,26 +242,88 @@
     </nav>
   </div>
 
-  <!-- Mobile More Drawer -->
-  <div id="mobile-drawer" class="modal-backdrop" hidden>
-    <div class="modal-card modal-sm">
+  <!-- Mobile More Drawer (iOS Bottom Sheet) -->
+  <div id="mobile-drawer" class="modal-backdrop mobile-sheet-backdrop" hidden>
+    <div class="modal-card modal-sm mobile-sheet-card">
+      <div class="mobile-sheet-handle" aria-hidden="true"></div>
       <div class="modal-header">
-        <h2>More Workspaces</h2>
+        <div>
+          <h2>Meridian Menu</h2>
+          <p class="muted-sm">All 12 workspaces &amp; iPhone tools</p>
+        </div>
         <button type="button" class="btn btn-sm btn-secondary" data-close-modal="mobile-drawer">Close</button>
       </div>
-      <div class="mobile-more-grid">
-        <button class="btn btn-secondary" data-mobile-view="withdrawals" type="button">◩ Withdrawals &amp; Mix</button>
-        <button class="btn btn-secondary" data-mobile-view="medicare" type="button">✚ Medicare &amp; LTC</button>
-        <button class="btn btn-secondary" data-mobile-view="alerts" type="button">◷ Alerts &amp; Dates</button>
-        <button class="btn btn-secondary" data-mobile-view="scenarios" type="button">⊞ Scenarios</button>
-        <button class="btn btn-secondary" data-mobile-view="demos" type="button">🎯 Guided Demos</button>
-        
-        <button class="btn btn-secondary" id="mobile-toggle-help" type="button">💡 Toggle Hover Help</button>
-        <button class="btn btn-secondary" id="mobile-toggle-calc-help" type="button">🧮 Toggle Calculation Help</button>
-        <button class="btn btn-secondary" id="mobile-snapshot" type="button">⎙ 1-Page Snapshot</button>
-        <button class="btn btn-secondary" id="mobile-backup" type="button">↓ Save / Load JSON</button>
-        
-        <button class="btn btn-secondary" id="mobile-signout" type="button">Sign Out</button>
+      <div class="mobile-sheet-scroll">
+        <div class="mobile-sheet-label">WORKSPACES</div>
+        <div class="mobile-more-grid mobile-more-2col">
+          <button class="btn btn-secondary" data-mobile-view="assumptions" type="button">⚙ Assumptions</button>
+          <button class="btn btn-secondary" data-mobile-view="withdrawals" type="button">◩ Withdrawals</button>
+          <button class="btn btn-secondary" data-mobile-view="medicare" type="button">✚ Medicare &amp; LTC</button>
+          <button class="btn btn-secondary" data-mobile-view="insights" type="button">✦ Optimizer</button>
+          <button class="btn btn-secondary" data-mobile-view="action" type="button">☑ Action Plan</button>
+          <button class="btn btn-secondary" data-mobile-view="alerts" type="button">◷ Alerts <span class="nav-badge" id="mobile-alerts-badge">0</span></button>
+          <button class="btn btn-secondary" data-mobile-view="scenarios" type="button">⊞ Scenarios</button>
+          <button class="btn btn-secondary" data-mobile-view="demos" type="button">🎯 Guided Demos</button>
+        </div>
+
+        <div class="mobile-sheet-label">IPHONE APP &amp; TOOLS</div>
+        <div class="mobile-more-grid">
+          <button class="btn btn-primary" id="mobile-install-ios" type="button">📱 Install iPhone Demo App</button>
+          <button class="btn btn-secondary" id="mobile-toggle-help" type="button">💡 Toggle Hover Help</button>
+          <button class="btn btn-secondary" id="mobile-toggle-calc-help" type="button">🧮 Toggle Calculation Help (fx)</button>
+          <button class="btn btn-secondary" id="mobile-snapshot" type="button">⎙ 1-Page Snapshot / Print PDF</button>
+          <button class="btn btn-secondary" id="mobile-backup" type="button">↓ Save / Load JSON Backup</button>
+          <button class="btn btn-secondary" id="mobile-signout" type="button">Sign Out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Guided Install on iPhone Modal -->
+  <div id="ios-install-modal" class="modal-backdrop mobile-sheet-backdrop" hidden>
+    <div class="modal-card modal-sm mobile-sheet-card">
+      <div class="mobile-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h2 class="serif-title">Meridian Demo for iPhone</h2>
+          <p class="muted-sm" id="ios-install-status-badge">Chromeless Safari Home-Screen app · Local sample data</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" data-close-modal="ios-install-modal">Close</button>
+      </div>
+      <div class="mobile-sheet-scroll ios-guide-body">
+        <div id="ios-inapp-warning" class="auth-alert" hidden>
+          <strong>Open in Safari first:</strong> In-app browsers (Gmail, Chrome, WhatsApp) cannot add apps to the iPhone Home Screen. Tap <strong>⋯</strong> or <strong>Share</strong> → <strong>Open in Safari</strong>, then follow the steps below.
+        </div>
+        <div class="ios-step-list">
+          <div class="ios-step">
+            <span class="ios-step-num">1</span>
+            <div>
+              <strong>Open the Public Demo in iPhone Safari</strong>
+              <p class="muted-sm">Visit <code>https://singhviv.github.io/meridian-retirement-planner/</code></p>
+            </div>
+          </div>
+          <div class="ios-step">
+            <span class="ios-step-num">2</span>
+            <div>
+              <strong>Tap Share (□↑) → Add to Home Screen</strong>
+              <p class="muted-sm">Tap <strong>Add</strong> in the upper right to place the <strong>Meridian</strong> icon on your Home Screen.</p>
+            </div>
+          </div>
+          <div class="ios-step">
+            <span class="ios-step-num">3</span>
+            <div>
+              <strong>Launch Chromeless from Home Screen</strong>
+              <p class="muted-sm">Opens full-screen with Alex &amp; Maya sample household data saved locally in your browser (works offline too, zero sign-in needed).</p>
+            </div>
+          </div>
+        </div>
+        <div class="ios-tips-box">
+          <strong>iPhone Quick Tips</strong>
+          <ul>
+            <li><strong>Calculation Help (🧮) &amp; Hover Help (💡):</strong> Turn either toggle ON in the top bar, then <em>tap</em> any KPI card, slider, or <code>fx</code> badge to inspect formulas &amp; live numbers.</li>
+            <li><strong>Offline &amp; Demos:</strong> Core app files cache locally for offline exploration; all 19 narrated HD laser demos play inline via <code>playsinline</code>.</li>
+          </ul>
+        </div>
       </div>
     </div>
   </div>

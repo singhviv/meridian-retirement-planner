@@ -917,7 +917,10 @@ export function initCalcHelp(store) {
     card.innerHTML = `
       <div class="ch-header">
         <span class="ch-title"><span aria-hidden="true">🧮</span><span>${esc(entry.title)}</span></span>
-        <span class="ch-cat">${esc(entry.category || 'Calculation')}</span>
+        <div class="help-header-right">
+          <span class="ch-cat">${esc(entry.category || 'Calculation')}</span>
+          <button type="button" class="help-close-btn" aria-label="Close">✕</button>
+        </div>
       </div>
       ${traceHtml}
       <div class="ch-layer">
@@ -937,8 +940,19 @@ export function initCalcHelp(store) {
       </div>
     `;
 
+    card.querySelector('.help-close-btn')?.addEventListener('click', () => hideNow());
+
     card.style.maxHeight = '';
     card.hidden = false;
+
+    if (window.innerWidth <= 780) {
+      card.classList.add('mobile-docked');
+      card.style.left = '';
+      card.style.top = '';
+      return;
+    }
+    card.classList.remove('mobile-docked');
+
     const rect = targetEl.getBoundingClientRect();
     const cardW = 500;
     const inSidebar = Boolean(targetEl.closest('.sidebar'));
@@ -996,56 +1010,80 @@ export function initCalcHelp(store) {
     hideTimer = setTimeout(hideNow, 200);
   };
 
-  document.addEventListener('mouseover', (e) => {
-    if (!store.calcHelp) return;
-    if (card.contains(e.target)) return;
-
-    // Prioritize specific interactive control over enclosing card when hovering sliders/action items/fields
-    const fineTarget = e.target.closest('[data-path], .slider-group, .action-item');
+  const inspectEl = (target) => {
+    // Prioritize specific interactive control over enclosing card when inspecting sliders/action items/fields
+    const fineTarget = target.closest('[data-path], .slider-group, .action-item');
     if (fineTarget) {
       const fb = buildCalculationFallback(fineTarget, store);
       if (fb) {
         renderTooltip(fineTarget, fb);
-        return;
+        return true;
       }
     }
 
-    const calcEl = e.target.closest('[data-calc]');
+    const calcEl = target.closest('[data-calc]');
     if (calcEl) {
       const entry = resolveEntry(calcEl.getAttribute('data-calc'));
       if (entry) {
         renderTooltip(calcEl, entry);
-        return;
+        return true;
       }
     }
 
-    const helpEl = e.target.closest('[data-help]');
+    const helpEl = target.closest('[data-help]');
     if (helpEl) {
       const k = helpEl.getAttribute('data-help');
       if (!NON_CALC_HELP_KEYS.has(k) && CALC_CATALOG[k]) {
-        // Prefer granular field fallback if cursor is directly over a .field inside a card
-        const field = e.target.closest('.field');
+        const field = target.closest('.field');
         if (field && helpEl.contains(field)) {
           const fb = buildCalculationFallback(field, store);
           if (fb) {
             renderTooltip(field, fb);
-            return;
+            return true;
           }
         }
         renderTooltip(helpEl, CALC_CATALOG[k]);
-        return;
+        return true;
       }
     }
 
-    const fbTarget = e.target.closest('.field, .strategy-card, .kpi-card, .card');
+    const fbTarget = target.closest('.field, .strategy-card, .kpi-card, .card');
     if (fbTarget) {
       const fb = buildCalculationFallback(fbTarget, store);
-      if (fb) renderTooltip(fbTarget, fb);
+      if (fb) {
+        renderTooltip(fbTarget, fb);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  document.addEventListener('mouseover', (e) => {
+    if (!store.calcHelp) return;
+    if (window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches) return;
+    if (card.contains(e.target)) return;
+    inspectEl(e.target);
+  });
+
+  // Tap-to-inspect on iPhone / touch devices
+  document.addEventListener('click', (e) => {
+    if (!store.calcHelp) return;
+    if (card.contains(e.target)) return;
+    const isTouchCtx = window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches;
+    if (!isTouchCtx) return;
+    if (e.target.closest('.topbar, .mobile-tabbar, .sidebar, .tabs, .watch-demo-btn, a[href], #calc-help-banner')) return;
+    const root = document.getElementById('view-root');
+    if (!root || !root.contains(e.target)) return;
+    if (inspectEl(e.target)) {
+      e.preventDefault();
+    } else {
+      hideNow();
     }
   });
 
   document.addEventListener('mouseout', (e) => {
     if (!store.calcHelp) return;
+    if (window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches) return;
     const next = e.relatedTarget;
     if (next && card.contains(next)) return;
     if (activeEl && next && activeEl.contains(next)) return;
@@ -1053,8 +1091,12 @@ export function initCalcHelp(store) {
   });
 
   card.addEventListener('mouseenter', () => clearTimeout(hideTimer));
-  card.addEventListener('mouseleave', () => scheduleHide());
+  card.addEventListener('mouseleave', () => {
+    if (window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches) return;
+    scheduleHide();
+  });
   document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
     if (store.calcHelp && !card.contains(e.target)) hideNow();
   });
 
@@ -1070,8 +1112,7 @@ export function initCalcHelp(store) {
       e.preventDefault();
       store.toggleCalcHelp();
     } else if (e.key === 'Escape' && store.calcHelp) {
-      card.hidden = true;
-      clearHighlight();
+      hideNow();
     }
   });
 }

@@ -93,6 +93,23 @@ export function isEmbeddedIframe() {
   }
 }
 
+export function isIosDevice() {
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+export function isStandalonePwa() {
+  return (
+    window.navigator.standalone === true ||
+    window.matchMedia?.('(display-mode: standalone)')?.matches === true
+  );
+}
+
+export function isIosInAppBrowser() {
+  const ua = navigator.userAgent || '';
+  return isIosDevice() && /CriOS|FxiOS|EdgiOS|GSA\/|FBAN|FBAV|Instagram|Line\/|Twitter|LinkedInApp/i.test(ua);
+}
+
 // Multi-Tenant Sign-In: any verified Google account gets their own isolated Firestore vault
 export async function signInWithGoogle() {
   if (!auth) return null;

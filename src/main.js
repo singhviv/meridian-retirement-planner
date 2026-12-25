@@ -2,6 +2,9 @@ import './styles.css';
 import {
   isCloudConfigured,
   isEmbeddedIframe,
+  isIosDevice,
+  isStandalonePwa,
+  isIosInAppBrowser,
   normalizeLocalhostOrReturnUrl,
   signInWithGoogle,
   signOutUser,
@@ -61,6 +64,29 @@ function bootstrap() {
     btnOpenBrowser.href = standaloneUrl.toString();
     btnOpenBrowser.hidden = false;
   }
+
+  const openIosInstallModal = () => {
+    const modal = document.getElementById('ios-install-modal');
+    const warn = document.getElementById('ios-inapp-warning');
+    const statusBadge = document.getElementById('ios-install-status-badge');
+    if (warn) warn.hidden = !isIosInAppBrowser();
+    if (statusBadge) {
+      statusBadge.textContent = isStandalonePwa()
+        ? 'Running as installed iPhone Demo App ✓ · Sample data stored locally'
+        : 'Chromeless Safari Home-Screen app · Local sample data';
+    }
+    if (modal) modal.hidden = false;
+  };
+
+  const demoIosBtn = document.getElementById('btn-demo-ios-install');
+  if (demoIosBtn && isIosDevice() && !isStandalonePwa()) {
+    demoIosBtn.hidden = false;
+  }
+  demoIosBtn?.addEventListener('click', openIosInstallModal);
+  document.getElementById('mobile-install-ios')?.addEventListener('click', () => {
+    document.getElementById('mobile-drawer').hidden = true;
+    openIosInstallModal();
+  });
 
   const showAuthError = (msg, showBrowserFallback = false) => {
     authError.textContent = msg;
@@ -502,13 +528,24 @@ function renderApp(store) {
   }
   if (roBanner) roBanner.hidden = !store.isReadOnly;
 
+  // Sync iOS status bar theme-color meta with light/dark theme
+  const metaTheme = document.getElementById('meta-theme-color');
+  if (metaTheme) {
+    metaTheme.setAttribute(
+      'content',
+      document.documentElement.getAttribute('data-theme') === 'dark' ? '#162130' : '#ffffff'
+    );
+  }
+
   // Hover Help body flag, toggle button, & active banner
   document.body.classList.toggle('hover-help-on', store.hoverHelp);
   const hhBtn = document.getElementById('btn-hover-help');
   const hhLbl = document.getElementById('hover-help-label');
   const hhBanner = document.getElementById('hover-help-banner');
+  const mHhBtn = document.getElementById('mobile-toggle-help');
   if (hhBtn) hhBtn.classList.toggle('active', store.hoverHelp);
   if (hhLbl) hhLbl.textContent = store.hoverHelp ? 'Hover Help: ON' : 'Hover Help: OFF';
+  if (mHhBtn) mHhBtn.textContent = store.hoverHelp ? '💡 Hover Help: ON (Tap to turn OFF)' : '💡 Toggle Hover Help';
   if (hhBanner) hhBanner.hidden = !store.hoverHelp;
   if (!store.hoverHelp) {
     const hhCard = document.getElementById('hover-help-card');
@@ -521,8 +558,10 @@ function renderApp(store) {
   const chBtn = document.getElementById('btn-calc-help');
   const chLbl = document.getElementById('calc-help-label');
   const chBanner = document.getElementById('calc-help-banner');
+  const mChBtn = document.getElementById('mobile-toggle-calc-help');
   if (chBtn) chBtn.classList.toggle('active', Boolean(store.calcHelp));
   if (chLbl) chLbl.textContent = store.calcHelp ? 'Calculation Help: ON' : 'Calculation Help: OFF';
+  if (mChBtn) mChBtn.textContent = store.calcHelp ? '🧮 Calculation Help: ON (Tap to turn OFF)' : '🧮 Toggle Calculation Help (fx)';
   if (chBanner) chBanner.hidden = !store.calcHelp;
   if (!store.calcHelp) {
     const chCard = document.getElementById('calc-help-card');
@@ -554,9 +593,15 @@ function renderApp(store) {
   });
 
   // Active nav highlighting
-  document.querySelectorAll('#sidebar-nav [data-view], #mobile-tabbar [data-view]').forEach((el) => {
-    el.classList.toggle('active', el.getAttribute('data-view') === store.activeView);
+  document.querySelectorAll('#sidebar-nav [data-view], #mobile-tabbar [data-view], [data-mobile-view]').forEach((el) => {
+    const key = el.getAttribute('data-view') || el.getAttribute('data-mobile-view');
+    el.classList.toggle('active', key === store.activeView);
   });
+  const moreBtn = document.getElementById('btn-mobile-more');
+  if (moreBtn) {
+    const primaryMobile = new Set(['overview', 'plan', 'cashflow', 'roth']);
+    moreBtn.classList.toggle('active', !primaryMobile.has(store.activeView));
+  }
 
   // Upcoming 2-year alerts badge
   const today = new Date().toISOString().slice(0, 10);
@@ -564,6 +609,8 @@ function renderApp(store) {
   const soonCount = computeMilestones(store.activePlan).filter((m) => m.date >= today && m.date <= twoYrsOut).length;
   const badge = document.getElementById('nav-alerts-badge');
   if (badge) badge.textContent = String(soonCount);
+  const mobileBadge = document.getElementById('mobile-alerts-badge');
+  if (mobileBadge) mobileBadge.textContent = String(soonCount);
 
   // Render active view
   const root = document.getElementById('view-root');
@@ -595,20 +642,14 @@ function setupChartTooltips() {
     }
   };
 
-  document.addEventListener('mousemove', (e) => {
-    const target = e.target.closest('[data-tip]');
-    if (!target) {
-      tipEl.hidden = true;
-      hideGuide();
-      return;
-    }
+  const showTipForTarget = (target, clientX, clientY) => {
     const raw = target.getAttribute('data-tip') || '';
     tipEl.innerHTML = raw.split('|').map((line, i) => (i === 0 ? `<strong>${esc(line)}</strong>` : `<div>${esc(line)}</div>`)).join('');
     tipEl.hidden = false;
     const tipW = tipEl.offsetWidth || 260;
     const tipH = tipEl.offsetHeight || 120;
-    const x = e.clientX + 16 + tipW > window.innerWidth - 10 ? e.clientX - tipW - 14 : e.clientX + 14;
-    const y = e.clientY + 16 + tipH > window.innerHeight - 10 ? e.clientY - tipH - 14 : e.clientY + 14;
+    const x = clientX + 16 + tipW > window.innerWidth - 10 ? clientX - tipW - 14 : clientX + 14;
+    const y = clientY + 16 + tipH > window.innerHeight - 10 ? clientY - tipH - 14 : clientY + 14;
     tipEl.style.left = `${Math.max(10, x)}px`;
     tipEl.style.top = `${Math.max(10, y)}px`;
 
@@ -643,6 +684,32 @@ function setupChartTooltips() {
     } else {
       hideGuide();
     }
+  };
+
+  document.addEventListener('mousemove', (e) => {
+    const target = e.target.closest('[data-tip]');
+    if (!target) {
+      tipEl.hidden = true;
+      hideGuide();
+      return;
+    }
+    showTipForTarget(target, e.clientX, e.clientY);
+  });
+
+  // Tap-to-inspect charts on iPhone / touch devices
+  document.addEventListener('click', (e) => {
+    const target = e.target.closest('[data-tip]');
+    if (!target) {
+      if (!tipEl.hidden) {
+        tipEl.hidden = true;
+        hideGuide();
+      }
+      return;
+    }
+    const r = target.getBoundingClientRect();
+    const cx = e.clientX || (r.left + r.width / 2);
+    const cy = e.clientY || (r.top + r.height / 2);
+    showTipForTarget(target, cx, cy);
   });
 }
 
