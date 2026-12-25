@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meridian-public-pwa-v3';
+const CACHE_NAME = 'meridian-public-pwa-v4';
 
 function scopeUrl(rel) {
   return new URL(rel, self.registration.scope).href;
@@ -61,7 +61,7 @@ self.addEventListener('fetch', (event) => {
   // HTML / navigation: network-first with cached app root fallback
   if (request.mode === 'navigate' || url.pathname === scopePath || url.pathname === `${scopePath}index.html`) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response.ok && response.type === 'basic') {
             const copy = response.clone();
