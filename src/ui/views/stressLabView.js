@@ -95,7 +95,7 @@ export function renderStressLabView(root, store) {
       </div>
     </div>
 
-    <div class="kpi-grid">
+    <div class="grid-4">
       <div class="kpi-card">
         <div class="kpi-label">Baseline Readiness</div>
         <div class="kpi-value ${base?.successRate >= 85 ? 'good' : base?.successRate >= 75 ? 'warn' : 'bad'}">${base?.successRate ?? '—'}%</div>
@@ -127,10 +127,10 @@ export function renderStressLabView(root, store) {
           <p class="card-subtitle">Each bar tests one stress independently (matching Right Capital), while the red final bar compounds all active shocks simultaneously through Meridian's full IRS/state tax engine.</p>
         </div>
         <div class="btn-row" style="gap:8px;align-items:center">
-          <div class="pill-toggle" role="group" aria-label="Chart metric">
-            <button type="button" class="pill-btn ${metricMode === 'success' ? 'active' : ''}" data-sl-metric="success">Success %</button>
-            <button type="button" class="pill-btn ${metricMode === 'p10' ? 'active' : ''}" data-sl-metric="p10">P10 Floor</button>
-            <button type="button" class="pill-btn ${metricMode === 'median' ? 'active' : ''}" data-sl-metric="median">Median P50</button>
+          <div class="segmented" role="group" aria-label="Chart metric">
+            <button type="button" class="seg-btn ${metricMode === 'success' ? 'active' : ''}" data-sl-metric="success">Success %</button>
+            <button type="button" class="seg-btn ${metricMode === 'p10' ? 'active' : ''}" data-sl-metric="p10">P10 Floor</button>
+            <button type="button" class="seg-btn ${metricMode === 'median' ? 'active' : ''}" data-sl-metric="median">Median P50</button>
           </div>
           <select id="sl-scenario-select" class="input-inline" aria-label="Tested scenario" style="max-width:220px">
             ${scenarios
@@ -159,9 +159,9 @@ export function renderStressLabView(root, store) {
           <p class="card-subtitle">Load a preset or fine-tune any slider below. Runs ${stressCfg.trials} tax-aware MC trials per bar inside a background Web Worker.</p>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <div class="pill-toggle" role="group" aria-label="Market drop timing">
-            <button type="button" class="pill-btn ${stressCfg.crashTiming === 'immediate' ? 'active' : ''}" data-sl-timing="immediate">Immediate (Year 0)</button>
-            <button type="button" class="pill-btn ${stressCfg.crashTiming === 'retirement' ? 'active' : ''}" data-sl-timing="retirement">At Retirement</button>
+          <div class="segmented" role="group" aria-label="Market drop timing">
+            <button type="button" class="seg-btn ${stressCfg.crashTiming === 'immediate' ? 'active' : ''}" data-sl-timing="immediate">Immediate (Year 0)</button>
+            <button type="button" class="seg-btn ${stressCfg.crashTiming === 'retirement' ? 'active' : ''}" data-sl-timing="retirement">At Retirement</button>
           </div>
           <select id="sl-trials-select" class="input-inline" title="Monte Carlo precision per bar">
             <option value="150" ${stressCfg.trials === 150 ? 'selected' : ''}>150 trials (Fast)</option>
