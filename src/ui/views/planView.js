@@ -398,7 +398,9 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
                       ${
                         isSynced
                           ? `<div class="exp-sync-note">Synced with Primary Home (Tax ${esc(fmtCompact(pb.propertyTax || 0))} · Ins ${esc(fmtCompact(pb.insurance || 0))} · HOA ${esc(fmtCompact(pb.hoa || 0))} · Repairs ${esc(fmtCompact(pb.repairs || 0))} · Other ${esc(fmtCompact(otherHomeExp))}) · <button type="button" class="link-btn" id="btn-edit-housing-breakdown">Edit breakdown →</button></div>`
-                          : ''
+                          : isHealth
+                            ? `<div class="exp-sync-note">Household out-of-pocket total (${hh.includeSpouse ? 'both spouses combined' : 'total'}) — Medicare &amp; Pre-65 ACA premiums add automatically on top.</div>`
+                            : ''
                       }
                     </td>
                     <td>
