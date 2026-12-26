@@ -71,6 +71,34 @@ export function buildActionPlan(plan, proj = null) {
     });
   }
 
+  if (row.wdHsaShoebox > 0) {
+    items.push({
+      kind: 'aca', priority: 1, deadline: `${year}-12-31`,
+      title: `Reimburse ${fmt(row.wdHsaShoebox)} from HSA receipt shoebox ($0 tax, $0 MAGI)`,
+      detail: 'Keep dated medical receipts on file to prove qualified tax- & penalty-free reimbursement without raising ACA MAGI.',
+    });
+  }
+  if (row.wdHeloc > 0) {
+    items.push({
+      kind: 'aca', priority: 1, deadline: `${year}-12-31`,
+      title: `Draw ${fmt(row.wdHeloc)} from HELOC bridge to preserve ACA subsidies (<400% FPL)`,
+      detail: 'Avoids taxable IRA/LTCG withdrawals that would trigger the ACA subsidy cliff; plan to pay down post-65.',
+    });
+  }
+  if (row.rebalanceAction === 'refill_to_7yr') {
+    items.push({
+      kind: 'guardrail', priority: 2, deadline: `${year}-12-31`,
+      title: 'Bucket-1 guardrail: refill safe Bonds+Cash toward 7 years of shortfall',
+      detail: `Safe bucket dipped to ≤5 yrs of portfolio shortfall during a recovery year — rebalance equities into Bonds/Cash.`,
+    });
+  } else if (row.rebalanceAction === 'trim_to_6yr') {
+    items.push({
+      kind: 'guardrail', priority: 2, deadline: `${year}-12-31`,
+      title: 'Bucket-1 guardrail: trim excess safe assets back to 6 years into equities',
+      detail: `Safe bucket exceeded 8 yrs of portfolio shortfall — redeploy surplus safe funds into Bucket-2 growth equities.`,
+    });
+  }
+
   // Estimated tax payments (non-wage income isn't covered by paycheck withholding)
   const combMarg = Math.min(0.55, (row.marginalRate || 0.22) + (row.stateMarginalRate || 0));
   const nonWageOrdinary = (row.rothConversion || 0) + (row.wdPreTax || 0) + (row.taxableRmd || 0) + (row.interestIncome || 0) + (row.seppAmount || 0);
@@ -165,6 +193,19 @@ export function validatePlan(plan) {
     if (Number(person.longevityAge) <= Number(person.retireAge)) out.push({ level: 'error', msg: `${name}: longevity age must be after retirement age.` });
     if (Number(person.longevityAge) < 85) out.push({ level: 'info', msg: `${name}: planning to age ${person.longevityAge} is aggressive — a 65-year-old couple has ~50% odds one lives past 92.` });
     if (person.ruleOf55 && Number(person.retireAge) < 55) out.push({ level: 'warn', msg: `${name}: Rule of 55 requires separating from the employer in or after the year you turn 55.` });
+    if (person.ruleOf55 || (Number(person.retireAge) >= 55 && Number(person.retireAge) < 60 && Number(plan.accounts?.preTax) > 0)) {
+      out.push({
+        level: 'info',
+        msg: `${name}: Rule of 55 applies only to the 401(k) at the employer you separate from at age 55+ (not IRAs or prior 401(k)s). Roll prior 401(k)s into your current employer plan before retiring, and verify it allows partial withdrawals rather than forcing an IRA lump sum.`,
+      });
+    }
+  }
+  const anyEarlyRetire = Number(hh.primary.retireAge) < 60 || (hh.includeSpouse && Number(hh.spouse.retireAge) < 60);
+  if (anyEarlyRetire && Number(plan.accounts?.roth) > 0) {
+    out.push({
+      level: 'info',
+      msg: 'Early retirement (<59½) Roth rule: Roth 401(k) pulls are pro-rated across basis & taxable/10%-penalized earnings, whereas Roth IRA pulls take contributions first. Roll Roth 401(k) balances into an established Roth IRA (open ≥5 yrs) before drawing.',
+    });
   }
   const hsaMax = L.hsaFamily + (getAgeFromDob(hh.primary.dob, startYear) >= 55 ? L.hsaCatchUp55 : 0) + (hh.includeSpouse && getAgeFromDob(hh.spouse.dob, startYear) >= 55 ? L.hsaCatchUp55 : 0);
   if (hsaTotal > hsaMax) out.push({ level: 'warn', msg: `Household HSA contributions $${hsaTotal.toLocaleString()} exceed the ${startYear} family limit of $${hsaMax.toLocaleString()} (incl. catch-ups).` });
@@ -173,6 +214,9 @@ export function validatePlan(plan) {
   if (Math.abs(sumNow - 100) > 0.5) out.push({ level: 'error', msg: `Current allocation adds to ${sumNow}% (should be 100%).` });
   const st = plan.strategy || {};
   if (st.rothPolicy !== 'none' && Number(st.rothStartAge) > Number(st.rothEndAge)) out.push({ level: 'error', msg: 'Roth conversion start age is after the end age.' });
+  if (st.helocAcaBridge && Math.max(0, (Number(plan.realEstate?.primary?.marketValue) || 0) - (Number(plan.realEstate?.primary?.mortgageBalance) || 0)) < 50000) {
+    out.push({ level: 'warn', msg: 'HELOC ACA-Cliff Bridge is enabled, but primary home equity is under $50k — borrowing room may be limited.' });
+  }
   if ((Number(pf.returnShift) || 0) > 0.02) out.push({ level: 'warn', msg: 'Return shift above +2%/yr is optimistic — consider stress-testing with a negative shift too.' });
   if ((pf.projectionBasis || 'median') === 'average') out.push({ level: 'info', msg: 'Deterministic projections use the AVERAGE (arithmetic) return path, which overstates typical outcomes. Median path is recommended.' });
   return out;

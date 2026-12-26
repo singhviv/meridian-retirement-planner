@@ -18,7 +18,7 @@ export function renderRothView(root, store) {
     <div class="view-header">
       <div>
         <h1 class="view-title">Roth Conversion &amp; Tax Map</h1>
-        <p class="view-subtitle">Compare 6 multi-year Roth strategies to minimize lifetime taxes, avoid 2-year Medicare IRMAA cliffs, and maximize SECURE 2.0 heir wealth.</p>
+        <p class="view-subtitle">Compare 7 multi-year Roth strategies (including the Pre-59½ Roth Conversion Ladder) to minimize lifetime taxes, avoid 2-year Medicare IRMAA cliffs, and maximize SECURE 2.0 heir wealth.</p>
       </div>
       <div class="btn-row">
         <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
@@ -29,7 +29,7 @@ export function renderRothView(root, store) {
     <div class="card" data-help="card-roth-table">
       <div class="card-header">
         <div>
-          <h2 class="card-title">6-Policy Multi-Year Roth Conversion Explorer <span class="hh-q">?</span></h2>
+          <h2 class="card-title">7-Policy Multi-Year Roth Conversion Explorer <span class="hh-q">?</span></h2>
           <p class="card-subtitle">All figures in Today's $ purchasing power so strategies compare apples to apples.</p>
         </div>
         <span class="badge badge-green">Recommended: ${esc(cmp.recommended.name)}</span>
@@ -76,6 +76,11 @@ export function renderRothView(root, store) {
               .join('')}
           </tbody>
         </table>
+      </div>
+      <div class="callout" style="margin-top:12px">
+        <strong>Pre-59½ Roth Ladder &amp; 401(k) Rollover Rules:</strong>
+        Withdraw Roth contributions (currently <strong>${Number(plan.accounts.rothBasisPct) || 40}%</strong> of Roth balance) + 5-year-seasoned conversions tax- &amp; penalty-free while converting Traditional IRA dollars to refill the pipeline (pay ordinary tax outside the IRA via Brokerage/Cash).
+        <span class="muted-sm">Watch-outs: (1) Roll any <strong>Roth 401(k)</strong> into an established Roth IRA before drawing (Roth 401(k) pulls are pro-rated with earnings); (2) For <strong>Rule of 55</strong>, roll prior 401(k)s into your separating employer’s 401(k) first and confirm it won’t force an IRA lump sum.</span>
       </div>
     </div>
 

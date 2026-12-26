@@ -3,6 +3,7 @@ import {
   compareDrawdownOrders,
   compareSpendingPolicies,
   analyzeAssetLocation,
+  analyzeBucket1Readiness,
   DRAWDOWN_ORDERS,
   SPENDING_POLICIES,
 } from '../../engine/optimizers.js';
@@ -17,11 +18,13 @@ import { captureAdvisorSnapshot, showChoiceAdvisor } from '../choiceAdvisor.js';
 export function renderWithdrawalsView(root, store) {
   const plan = store.activePlan;
   const demo = getDemoVideoForView('withdrawals');
-  const rows = store.getCachedMc().base.rows;
+  const baseProj = store.getCachedMc().base;
+  const rows = baseProj.rows;
   const wdCfg = resolveWithdrawalConfig(plan);
   const drawdownList = compareDrawdownOrders(plan);
   const spendingList = compareSpendingPolicies(plan);
   const loc = analyzeAssetLocation(plan);
+  const b1 = analyzeBucket1Readiness(plan, baseProj);
   const ssMap = buildSocialSecurityHeatmap(plan);
   const hh = plan.household;
 
@@ -250,20 +253,52 @@ export function renderWithdrawalsView(root, store) {
       <div class="card-header">
         <div>
           <h2 class="card-title">3. Portfolio Glide Path, Bond Tent &amp; 3-Bucket Cash Shield <span class="badge badge-amber" style="margin-left:6px">HOW to Shield Equities</span> <span class="hh-q">?</span></h2>
-          <p class="card-subtitle">Asset-allocation and cash-buffer defenses against early sequence-of-returns crashes around retirement age ${hh.primary.retireAge}.</p>
+          <p class="card-subtitle">Asset-allocation, 5-yr glide ramp, and Bucket-1 Years-of-Shortfall guardrails around retirement age ${hh.primary.retireAge}.</p>
         </div>
         <button type="button" class="btn btn-sm btn-secondary" id="btn-apply-suggested-mix">Apply Suggested 60/35/5 + Bond Tent + 3-Bucket</button>
       </div>
+      ${
+        b1
+          ? `
+      <div class="callout ${b1.zone === 'safe' ? 'callout-green' : ''}" style="margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div>
+            <strong>Bucket-1 Safe Reserve (Bonds + Cash at Age ${b1.anchorAge}): ${b1.bucket1Pct}%</strong>
+            · Covers <strong>${b1.bucket1Years >= 99 ? '99+' : b1.bucket1Years} yrs</strong> of <strong>${esc(fmtCompact(b1.shortfallReal))}/yr</strong> portfolio shortfall
+            <span class="muted-sm">(Guardrail corridor: 5–8 yrs · Safe ≤${b1.safeMax}%, Caution ≤${b1.cautionMax}% at age ${b1.anchorAge})</span>
+          </div>
+          <span class="badge ${b1.zone === 'safe' ? 'badge-green' : b1.zone === 'caution' ? 'badge-amber' : 'badge-red'}">
+            ${b1.zone === 'safe' ? 'Safe Zone' : b1.zone === 'caution' ? 'Caution Zone' : 'Danger Zone (>Cap)'}
+          </span>
+        </div>
+        ${
+          plan.portfolio.rebalanceMode === 'shortfall_guardrails'
+            ? `<div class="muted-sm" style="margin-top:6px">Shortfall-Guardrail Rebalancing active: ${b1.refills} recovery refills (≤5→7 yrs) · ${b1.trims} surplus trims (≥8→6 yrs) · ${b1.crashHolds} crash equity-sell holds · Median End ${esc(fmtCompact(b1.guardrailEndingReal))} vs. Fixed % ${esc(fmtCompact(b1.fixedEndingReal))}.</div>`
+            : ''
+        }
+      </div>`
+          : ''
+      }
       ${renderGlidePathChart(rows, Number(hh.primary.retireAge))}
       <div class="form-grid-4" style="margin-top:14px">
         <div class="field"><label>Retirement Target Equities (%)</label><input id="wm-eq" type="number" min="20" max="90" step="5" value="${plan.portfolio.targetEquityPct}" /></div>
         <div class="field"><label>Maintain Until Age</label><input id="wm-until" type="number" min="65" max="100" value="${plan.portfolio.maintainUntilAge}" /></div>
-        <div class="field"><label>Bond Tent Extra Bonds (%)</label><input id="wm-tent" type="number" min="0" max="30" step="5" value="${plan.portfolio.bondTentExtraBondsPct}" /></div>
         <div class="field">
-          <label>Downside Buffers (Combine Freely)</label>
-          <label class="check-row" style="margin-top:4px"><input id="wm-tent-on" type="checkbox" ${plan.portfolio.useBondTent ? 'checked' : ''} /> 5-Yr Bond Tent</label>
+          <label for="wm-rebalance-mode">Rebalancing Rule</label>
+          <select id="wm-rebalance-mode">
+            <option value="fixed_mix" ${(plan.portfolio.rebalanceMode || 'fixed_mix') === 'fixed_mix' ? 'selected' : ''}>Fixed % Rebalancing</option>
+            <option value="shortfall_guardrails" ${plan.portfolio.rebalanceMode === 'shortfall_guardrails' ? 'selected' : ''}>Bucket-1 Shortfall Guardrails (5–8 Yr)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Bond Tent &amp; Glide Buffers</label>
+          <label class="check-row" style="margin-top:4px"><input id="wm-tent-on" type="checkbox" ${plan.portfolio.useBondTent ? 'checked' : ''} /> 5-Yr Bond Tent (+${plan.portfolio.bondTentExtraBondsPct}%)</label>
+          <label class="check-row" style="margin-top:4px"><input id="wm-glide-5yr" type="checkbox" ${plan.portfolio.preRetireGlide5Yr ? 'checked' : ''} /> 5-Yr Pre-Retire Glide</label>
           <label class="check-row" style="margin-top:4px"><input id="wm-3bucket-on" type="checkbox" ${wdCfg.threeBucketShield ? 'checked' : ''} /> 3-Bucket Cash Shield (2-Yr Cash)</label>
         </div>
+      </div>
+      <div class="form-grid-4" style="margin-top:8px">
+        <div class="field"><label>Bond Tent Extra Bonds (%)</label><input id="wm-tent" type="number" min="0" max="30" step="5" value="${plan.portfolio.bondTentExtraBondsPct}" /></div>
       </div>
     </div>
 
@@ -480,6 +515,12 @@ export function renderWithdrawalsView(root, store) {
   });
   root.querySelector('#wm-tent')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.portfolio.bondTentExtraBondsPct = parseInt(e.target.value, 10) || 15; });
+  });
+  root.querySelector('#wm-rebalance-mode')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.portfolio.rebalanceMode = e.target.value; });
+  });
+  root.querySelector('#wm-glide-5yr')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.portfolio.preRetireGlide5Yr = e.target.checked; });
   });
   root.querySelector('#wm-tent-on')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.portfolio.useBondTent = e.target.checked; });

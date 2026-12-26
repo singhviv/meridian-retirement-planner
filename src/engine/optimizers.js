@@ -1,4 +1,4 @@
-import { runProjection } from './simulation.js';
+import { runProjection, getBucket1ZoneThresholds } from './simulation.js';
 import { runMonteCarlo, runHistoricalCrashStressTests } from './monteCarlo.js';
 import { getStateInfo } from '../data/stateData.js';
 import { getEffectiveAccounts } from '../data/defaults.js';
@@ -7,6 +7,7 @@ import { getAgeFromDob, getTaxTable, resolvePlanStartYear } from '../data/taxTab
 export const ROTH_POLICIES = [
   { id: 'none', name: 'No Conversions (Baseline)', short: 'No Conversions' },
   { id: 'fill12', name: 'Fill 12% Federal Bracket', short: 'Fill 12%' },
+  { id: 'roth_ladder', name: 'Pre-59½ Roth Conversion Ladder (5-Yr Bridge)', short: 'Roth Ladder' },
   { id: 'fill22_irmaa1', name: 'Fill 22% (Cap Under IRMAA Tier 1)', short: 'Fill 22% + IRMAA Cap' },
   { id: 'fill22_full', name: 'Fill 22% Federal Bracket (Full)', short: 'Fill 22% Full' },
   { id: 'fill24_irmaa2', name: 'Fill 24% (Cap Under IRMAA Tier 2)', short: 'Fill 24% + IRMAA 2' },
@@ -517,6 +518,29 @@ export function analyzeMedicareBridge(plan, baseProj) {
       ? options.find((o) => o.id === 'cobra')
       : options.find((o) => o.id === 'aca_bronze_hsa');
 
+  // Compare HELOC ACA-Cliff Arbitrage vs standard draws across pre-65 gap years
+  const isGapRow = (r) =>
+    (r.age >= Number(p.retireAge) && r.age < 65) || (hasSpouse && r.spouseAge >= Number(s.retireAge) && r.spouseAge < 65);
+  const noHelocProj = !plan.strategy?.helocAcaBridge && baseProj ? baseProj : runProjection(plan, { helocAcaBridgeOverride: false });
+  const withHelocProj = plan.strategy?.helocAcaBridge && baseProj ? baseProj : runProjection(plan, { helocAcaBridgeOverride: true });
+  const noHelocGap = noHelocProj.rows.filter(isGapRow);
+  const withHelocGap = withHelocProj.rows.filter(isGapRow);
+  const noHelocGapHealthReal = noHelocGap.reduce((sum, r) => sum + r.healthcareTotal / r.inflFactor, 0);
+  const withHelocGapHealthReal = withHelocGap.reduce((sum, r) => sum + r.healthcareTotal / r.inflFactor, 0);
+  const gapHealthSavedReal = Math.round(noHelocGapHealthReal - withHelocGapHealthReal);
+  const totalHelocBorrowedReal = withHelocProj.summary.totalHelocBorrowedReal || 0;
+  const totalHelocInterestReal = withHelocProj.summary.totalHelocInterestReal || 0;
+  const netArbitrageReal = Math.round(gapHealthSavedReal - totalHelocInterestReal);
+  const helocComparison = {
+    overCliffYearsNoHeloc: noHelocGap.filter((r) => r.acaOverCliff).length,
+    overCliffYearsWithHeloc: withHelocGap.filter((r) => r.acaOverCliff).length,
+    gapHealthSavedReal,
+    totalHelocBorrowedReal,
+    totalHelocInterestReal,
+    netArbitrageReal,
+    worthConsidering: totalHelocBorrowedReal > 0 && netArbitrageReal > 1000,
+  };
+
   return {
     pGap,
     sGap,
@@ -524,6 +548,52 @@ export function analyzeMedicareBridge(plan, baseProj) {
     gapRows,
     options,
     recommended,
+    helocComparison,
+  };
+}
+
+// 4b. Bucket-1 Years-of-Shortfall Readiness & Safe/Caution/Danger Zone Diagnostics (Manish Post #2)
+export function analyzeBucket1Readiness(plan, baseProj) {
+  const proj = baseProj || runProjection(plan);
+  const rows = proj.rows || [];
+  const anchorRow = rows.find((r) => r.isRetired) || rows[0];
+  if (!anchorRow) return null;
+
+  const thresh = getBucket1ZoneThresholds(anchorRow.age);
+  const bucket1Pct = Number(anchorRow.bucket1Pct) || 0;
+  const bucket1Years = Number(anchorRow.bucket1Years) || 0;
+  const shortfallReal = Math.round((anchorRow.portfolioShortfall || 0) / (anchorRow.inflFactor || 1));
+  const zone = anchorRow.bucket1Zone || thresh.zoneForPct(bucket1Pct);
+
+  const fixedProj =
+    (plan.portfolio?.rebalanceMode || 'fixed_mix') === 'fixed_mix' && baseProj
+      ? baseProj
+      : runProjection(plan, { rebalanceModeOverride: 'fixed_mix' });
+  const guardProj =
+    (plan.portfolio?.rebalanceMode || 'fixed_mix') === 'shortfall_guardrails' && baseProj
+      ? baseProj
+      : runProjection(plan, { rebalanceModeOverride: 'shortfall_guardrails' });
+
+  const gRows = guardProj.rows || [];
+  const refills = gRows.filter((r) => r.rebalanceAction === 'refill_to_7yr').length;
+  const trims = gRows.filter((r) => r.rebalanceAction === 'trim_to_6yr').length;
+  const crashHolds = gRows.filter((r) => r.rebalanceAction === 'hold_crash').length;
+
+  return {
+    anchorAge: anchorRow.age,
+    bucket1Pct,
+    bucket1Years,
+    shortfallReal,
+    zone,
+    safeMax: thresh.safeMax,
+    cautionMax: thresh.cautionMax,
+    fixedEndingReal: fixedProj.summary.endingPortfolioReal,
+    guardrailEndingReal: guardProj.summary.endingPortfolioReal,
+    guardrailHeirReal: guardProj.summary.heirAfterTaxReal,
+    fixedHeirReal: fixedProj.summary.heirAfterTaxReal,
+    refills,
+    trims,
+    crashHolds,
   };
 }
 

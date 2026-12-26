@@ -403,6 +403,7 @@ export function computeRothHeadroom({
   irmaaBuffer = 4000,
   acaCliffCap = Infinity,
   preTaxAvailable = 0,
+  ladderTargetNeed = Infinity,
 }) {
   if (policy === 'none' || preTaxAvailable <= 0) {
     return { recommendedConversion: 0, bracketCap: 0, irmaaCap: Infinity, limiter: 'Policy Off' };
@@ -413,6 +414,7 @@ export function computeRothHeadroom({
 
   let targetRate = 0.22;
   let irmaaTierCap = null;
+  let ladderCap = Infinity;
   if (policy === 'fill12') {
     targetRate = 0.12;
   } else if (policy === 'fill22_irmaa1') {
@@ -425,6 +427,12 @@ export function computeRothHeadroom({
     irmaaTierCap = 1; // keep MAGI under Tier 2 cliff
   } else if (policy === 'fill24_full') {
     targetRate = 0.24;
+  } else if (policy === 'roth_ladder') {
+    targetRate = 0.22;
+    irmaaTierCap = 0;
+    if (primaryAge < 59 && Number.isFinite(ladderTargetNeed)) {
+      ladderCap = Math.max(0, ladderTargetNeed);
+    }
   }
 
   const targetBracket = brackets.find((b) => Math.abs(b.rate - targetRate) < 0.001) || brackets[2];
@@ -463,7 +471,7 @@ export function computeRothHeadroom({
       acaCliffCap === Infinity
         ? Infinity
         : Math.max(0, acaCliffCap - (baselineOrdinary + ltcgIncome + ssGross + taxExemptIncome));
-    conv = Math.max(0, Math.min(preTaxAvailable, roomByBracket, roomByIrmaa, roomByAca));
+    conv = Math.max(0, Math.min(preTaxAvailable, roomByBracket, roomByIrmaa, roomByAca, ladderCap));
   }
 
   // Informational: qualified gains pushed from the 0% into the 15% LTCG bracket by the conversion
@@ -478,11 +486,13 @@ export function computeRothHeadroom({
   const ltcgBumped = Math.max(0, zeroUsedBefore - zeroUsedAfter);
 
   let limiter = `${Math.round(targetRate * 100)}% Bracket`;
-  if (roomByAca < Math.min(roomByBracket, roomByIrmaa) && acaCliffCap !== Infinity) {
+  if (policy === 'roth_ladder' && ladderCap < Math.min(roomByBracket, roomByIrmaa, roomByAca)) {
+    limiter = '5-Yr Ladder Need';
+  } else if (roomByAca < Math.min(roomByBracket, roomByIrmaa) && acaCliffCap !== Infinity) {
     limiter = 'ACA 400% FPL Cliff Guard';
   } else if (roomByIrmaa < roomByBracket && irmaaLimitMagi !== Infinity) {
     limiter = `IRMAA Tier ${irmaaTierCap + 1} Cliff (-$${Math.round(irmaaBuffer).toLocaleString()})`;
-  } else if (preTaxAvailable <= Math.min(roomByBracket, roomByIrmaa, roomByAca)) {
+  } else if (preTaxAvailable <= Math.min(roomByBracket, roomByIrmaa, roomByAca, ladderCap)) {
     limiter = 'Pre-Tax Depleted';
   }
 

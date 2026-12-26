@@ -152,6 +152,7 @@ export function createDemoPlan() {
       brokerageBasisPct: 60,
       cash: 145000,
       hsa: 82000,
+      hsaShoeboxReceipts: 0, // unreimbursed medical receipts saved ("shoebox") for tax- & MAGI-free pre-65 HSA pulls
       owners: {
         preTax: 'Primary',
         roth: 'Joint',
@@ -175,6 +176,12 @@ export function createDemoPlan() {
       useBondTent: true,
       bondTentYears: 5,
       bondTentExtraBondsPct: 15,
+      preRetireGlide5Yr: false, // gradually glide from current mix to target mix over the final 5 working years
+      rebalanceMode: 'fixed_mix', // 'fixed_mix' | 'shortfall_guardrails' (Bucket-1 5-8 yr opportunistic rebalancing)
+      shortfallLowerYrs: 5,
+      shortfallUpperYrs: 8,
+      shortfallRefillYrs: 7,
+      shortfallTrimYrs: 6,
       returnShift: 0, // +/- annual nominal return shift for what-if testing
       projectionBasis: 'median', // 'median' (geometric, 50th-percentile path) | 'average' (arithmetic, optimistic)
       assetLocation: 'uniform', // 'uniform' (same mix everywhere) | 'tax_efficient' (bonds in IRA, stocks in Roth/taxable)
@@ -271,6 +278,10 @@ export function createDemoPlan() {
       crashOverride: null, // optional crash id for NL scenarios
       ssHaircutPct: 0, // Social Security trust-fund shortfall haircut (e.g. 23 = 23% cut)
       ssHaircutYear: 2034,
+      ssColaMode: 'cpi', // 'cpi' (match CPI inflation, statutory SSA COLA) | 'custom'
+      ssColaRate: 0.026, // custom annual SS COLA when ssColaMode === 'custom'
+      helocAcaBridge: false, // use temporary HELOC liquidity to avoid breaching ACA 400% FPL cliff pre-65
+      helocRate: 0.075, // annual HELOC interest rate
       acaBenchmark40Monthly: 625, // benchmark silver premium for a 40-year-old in your rating area ($/mo)
       ltcgHarvest: false, // harvest gains in the 0% LTCG bracket each year (resets basis tax-free)
       taxLawScenario: 'current', // 'current' (OBBBA permanent) | 'higher_rates' (brackets +3pts from 2030)
@@ -628,10 +639,18 @@ export function resolveWithdrawalConfig(plan, options = {}) {
     }
   }
 
+  const rebalanceMode = options.rebalanceModeOverride ?? plan?.portfolio?.rebalanceMode ?? 'fixed_mix';
+  const helocAcaBridge =
+    options.helocAcaBridgeOverride !== undefined
+      ? Boolean(options.helocAcaBridgeOverride)
+      : Boolean(s.helocAcaBridge);
+
   return {
     drawdownOrder,
     threeBucketShield,
     spendingPolicy,
+    rebalanceMode,
+    helocAcaBridge,
     riskGuardrails: s.riskGuardrails || {
       targetSuccess: 80,
       upperSuccess: 95,

@@ -51,7 +51,21 @@ export function getSpendingSmileMultiplier(ageOrYears, curve, expensesConfig = n
   return 0.78; // No-Go base discretionary (healthcare grows separately)
 }
 
-// Compute Equity/Bond/Cash mix for a given year including Bond Tent & Maintain-Until-Age
+// Manish's age-stepped Bucket-1 (Bonds + Cash) Safe / Caution / Danger thresholds:
+// Pre-65: Safe <= 35%, Caution 35-40%, Danger > 40%. From 65->70 steps +1%/yr up to 40% / 45%.
+export function getBucket1ZoneThresholds(age) {
+  const a = Number(age) || 60;
+  const step = a >= 65 ? Math.min(5, a - 65) : 0;
+  const safeMax = 35 + step;
+  const cautionMax = 40 + step;
+  return {
+    safeMax,
+    cautionMax,
+    zoneForPct: (pct) => (pct <= safeMax ? 'safe' : pct <= cautionMax ? 'caution' : 'danger'),
+  };
+}
+
+// Compute Equity/Bond/Cash mix for a given year including 5-Yr Pre-Retire Glide, Bond Tent & Maintain-Until-Age
 export function getPortfolioMixForAge(plan, primaryAge) {
   const pf = plan.portfolio;
   const retireAge = Number(plan.household.primary.retireAge) || 60;
@@ -61,10 +75,21 @@ export function getPortfolioMixForAge(plan, primaryAge) {
   let bond = Number(pf.currentBondPct) || 25;
   let cash = Number(pf.currentCashPct) || 5;
 
+  const tEq = Number(pf.targetEquityPct) || 60;
+  const tBond = Number(pf.targetBondPct) || 35;
+  const tCash = Number(pf.targetCashPct) || 5;
+
+  if (pf.preRetireGlide5Yr && primaryAge >= retireAge - 5 && primaryAge < retireAge) {
+    const t = Math.max(0, Math.min(1, (primaryAge - (retireAge - 5)) / 5));
+    eq = eq + (tEq - eq) * t;
+    bond = bond + (tBond - bond) * t;
+    cash = cash + (tCash - cash) * t;
+  }
+
   if (primaryAge >= retireAge) {
-    eq = Number(pf.targetEquityPct) || 60;
-    bond = Number(pf.targetBondPct) || 35;
-    cash = Number(pf.targetCashPct) || 5;
+    eq = tEq;
+    bond = tBond;
+    cash = tCash;
   }
 
   if (primaryAge > maintainUntil) {
@@ -299,6 +324,26 @@ export function runProjection(plan, options = {}) {
   let gkSpendingMult = 1.0;
   let rbgSpendMult = 1.0;
 
+  // Manish blog feature trackers (SS COLA, Bucket-1 Shortfall Guardrails, HSA Shoebox, HELOC ACA Bridge)
+  const wdRes = resolveWithdrawalConfig(plan, options);
+  const rebalanceMode = wdRes.rebalanceMode || 'fixed_mix';
+  const helocAcaBridge = Boolean(wdRes.helocAcaBridge);
+  const helocRate = Math.max(0, Number(plan.strategy?.helocRate) || 0.075);
+  const shortfallLowerYrs = Math.max(2, Number(plan.portfolio?.shortfallLowerYrs) || 5);
+  const shortfallUpperYrs = Math.max(shortfallLowerYrs + 1, Number(plan.portfolio?.shortfallUpperYrs) || 8);
+  const shortfallRefillYrs = Math.max(shortfallLowerYrs, Math.min(shortfallUpperYrs, Number(plan.portfolio?.shortfallRefillYrs) || 7));
+  const shortfallTrimYrs = Math.max(shortfallLowerYrs, Math.min(shortfallUpperYrs, Number(plan.portfolio?.shortfallTrimYrs) || 6));
+  const ssColaMode = plan.strategy?.ssColaMode || 'cpi';
+  const ssColaRate = Number(plan.strategy?.ssColaRate);
+  let pSsColaFactor = 1.0;
+  let sSsColaFactor = 1.0;
+  let hsaShoebox = Math.max(0, Number(plan.accounts?.hsaShoeboxReceipts) || 0);
+  let cumHsaShoeboxReal = 0;
+  let helocBalance = 0;
+  let helocTotalBorrowedReal = 0;
+  let helocTotalInterestReal = 0;
+  let bucket1Dollars = null;
+
   // Pre-compute Social Security annual real base benefits
   const pSsOwnReal = getAnnualSsBenefit(p.ssFraMonthly, p.ssClaimAge);
   const sSsOwnReal = hasSpouse ? getAnnualSsBenefit(s.ssFraMonthly, s.ssClaimAge) : 0;
@@ -340,6 +385,9 @@ export function runProjection(plan, options = {}) {
     if (i > 0) {
       inflFactor *= 1 + yrCpi;
       healthInflFactor *= 1 + (yrCpi + Math.max(0, healthInflBase - inflBase));
+      const cRate = Number.isFinite(ssColaRate) ? ssColaRate : yrCpi;
+      pSsColaFactor *= 1 + (ssColaMode === 'custom' && pAge > p.ssClaimAge ? cRate : yrCpi);
+      sSsColaFactor *= 1 + (ssColaMode === 'custom' && sAge > s.ssClaimAge ? cRate : yrCpi);
     }
     inflHist.push(inflFactor);
     healthHist.push(healthInflFactor);
@@ -461,15 +509,15 @@ export function runProjection(plan, options = {}) {
     if (pAlive && sAlive) {
       const pClaim = pAge >= p.ssClaimAge;
       const sClaim = sAge >= s.ssClaimAge;
-      if (pClaim) pSsGross = (pSsOwnReal + (sClaim ? pSpousalBoostReal : 0)) * inflFactor;
-      if (sClaim) sSsGross = (sSsOwnReal + (pClaim ? sSpousalBoostReal : 0)) * inflFactor;
+      if (pClaim) pSsGross = (pSsOwnReal + (sClaim ? pSpousalBoostReal : 0)) * pSsColaFactor;
+      if (sClaim) sSsGross = (sSsOwnReal + (pClaim ? sSpousalBoostReal : 0)) * sSsColaFactor;
     } else if (pAlive) {
       if (pAge >= p.ssClaimAge) {
-        pSsGross = (hasSpouse ? Math.max(pSsOwnReal, sSsOwnReal) : pSsOwnReal) * inflFactor;
+        pSsGross = (hasSpouse ? Math.max(pSsOwnReal, sSsOwnReal) : pSsOwnReal) * pSsColaFactor;
       }
     } else if (sAlive) {
       if (sAge >= s.ssClaimAge) {
-        sSsGross = Math.max(pSsOwnReal, sSsOwnReal) * inflFactor;
+        sSsGross = Math.max(pSsOwnReal, sSsOwnReal) * sSsColaFactor;
       }
     }
     // Retirement earnings test: $1 withheld per $2 of wages above the threshold while under FRA (67)
@@ -568,7 +616,13 @@ export function runProjection(plan, options = {}) {
       primMort = 0;
       primSold = true;
     }
-    const primaryEquity = Math.max(0, primVal - primMort);
+    let helocIntThisYr = 0;
+    if (helocBalance > 0) {
+      helocIntThisYr = helocBalance * helocRate;
+      helocBalance += helocIntThisYr;
+      helocTotalInterestReal += helocIntThisYr / inflFactor;
+    }
+    let primaryEquity = Math.max(0, primVal - primMort - helocBalance);
 
     // 4. Other Passive / Retirement Income Streams
     let passiveOrdinary = 0;
@@ -640,9 +694,20 @@ export function runProjection(plan, options = {}) {
     const totalPassiveIncome = passiveOrdinary + passiveLtcg + passiveTaxFree + annuityExcluded;
 
     // 4b. Portfolio income (taxed every year): qualified dividends, bond interest, cash/money-market interest
-    const mix = getPortfolioMixForAge(plan, pAge);
+    const baseMix = getPortfolioMixForAge(plan, pAge);
     const startPre = preTotal();
     const startRoth = rothTotal();
+    const startTotalPort = startPre + startRoth + hsa + brokerage + cash;
+    let mix = baseMix;
+    if (rebalanceMode === 'shortfall_guardrails' && isRetired && bucket1Dollars !== null && startTotalPort > 0) {
+      const safeFrac = Math.min(0.65, Math.max(0.08, bucket1Dollars / startTotalPort));
+      const cashFrac = Math.min(safeFrac, Math.max(baseMix.cash, cash / startTotalPort));
+      mix = {
+        equity: Math.max(0, 1 - safeFrac),
+        bond: Math.max(0, safeFrac - cashFrac),
+        cash: cashFrac,
+      };
+    }
     const nonCash = Math.max(1e-9, mix.equity + mix.bond);
     // Asset location: tax-efficient places equity in Roth/HSA first, then brokerage, bonds in pre-tax first
     let wRothEq = mix.equity;
@@ -925,6 +990,12 @@ export function runProjection(plan, options = {}) {
         plan.strategy.acaCliffGuard && isAcaMarketplaceYear
           ? Math.max(0, acaRes.fpl400 - (Number(plan.strategy.acaBuffer) || 2000) * inflFactor)
           : Infinity;
+      const estLadderShortfall = Math.max(
+        0,
+        essentialBase + discretionaryBase + dependentCost + baselineHealthBase + acaRes.premium + primMortgageOutflow -
+          (isRetired ? salaries : 0) - ssGross - Math.max(0, netRentalCashFlow) - totalPassiveIncome
+      );
+      const ladderTargetNeed = rothPolicy === 'roth_ladder' && pAge < 59 ? estLadderShortfall : Infinity;
       rothAudit = computeRothHeadroom({
         policy: rothPolicy,
         filingStatus,
@@ -940,6 +1011,7 @@ export function runProjection(plan, options = {}) {
         irmaaBuffer: ((Number(plan.strategy.irmaaBuffer) || 4000) * inflFactor) / Math.max(1e-9, taxIdx),
         acaCliffCap,
         preTaxAvailable: preTotal(),
+        ladderTargetNeed,
       });
       rothConversion = Math.min(preTotal(), rothAudit.recommendedConversion);
       const tot = preTotal();
@@ -954,12 +1026,20 @@ export function runProjection(plan, options = {}) {
     }
 
     // 9. Cash-flow balance & Tax-Smart Withdrawals
+    let helocPaydown = 0;
+    if (!isAcaMarketplaceYear && isRetired && helocBalance > 0) {
+      const yrsTo70 = Math.max(1, 70 - pAge);
+      helocPaydown = helocBalance < 1000 ? helocBalance : Math.min(helocBalance, Math.max(helocBalance * 0.25, helocBalance / yrsTo70));
+      helocBalance = Math.max(0, helocBalance - helocPaydown);
+      primaryEquity = Math.max(0, primVal - primMort - helocBalance);
+    }
     let totalLivingOutflow =
       essentialBase +
       discretionaryBase +
       dependentCost +
       oneTimeCost +
       primMortgageOutflow +
+      helocPaydown +
       healthcareTotal +
       irmaaCost;
 
@@ -1272,11 +1352,19 @@ export function runProjection(plan, options = {}) {
       }
       return got;
     };
+    let wdHsaShoebox = 0;
+    let wdHeloc = 0;
+    const helocMaxRoom = Math.max(0, Math.max(0, primVal - primMort) * 0.7 - helocBalance);
     const pullFromHsa = (amt) => {
       if (amt <= 0 || hsa <= 0) return 0;
       const pull = Math.min(hsa, amt);
-      const qualifiedRoom = Math.max(0, healthcareTotal + irmaaCost - wdHsaQualified);
-      const q = Math.min(pull, qualifiedRoom);
+      const curYrRoom = Math.max(0, healthcareTotal + irmaaCost - wdHsaQualified);
+      const fromCurYr = Math.min(pull, curYrRoom);
+      const fromShoebox = Math.min(pull - fromCurYr, hsaShoebox);
+      hsaShoebox -= fromShoebox;
+      wdHsaShoebox += fromShoebox;
+      cumHsaShoeboxReal += fromShoebox / inflFactor;
+      const q = fromCurYr + fromShoebox;
       const nq = pull - q;
       hsa -= pull;
       wdHsa += pull;
@@ -1300,9 +1388,38 @@ export function runProjection(plan, options = {}) {
 
         // Independent Layer 1: Account Drawdown Order (WHERE to pull from) — penalty-free sources only
         if (rem > 1) {
-          if (drawdownOrder === 'aca_aware' && isAcaMarketplaceYear) {
-            // Pre-65 ACA MAGI minimization: Cash (0 MAGI) -> Brokerage (only gain hits MAGI) -> Roth basis (0 MAGI) -> Pre-Tax last
+          const pullShoebox = () => {
+            if (hsaShoebox <= 0 || hsa <= 0) return 0;
+            const avail = Math.min(rem, hsa, hsaShoebox + Math.max(0, healthcareTotal + irmaaCost - wdHsaQualified));
+            return pullFromHsa(avail);
+          };
+
+          if (helocAcaBridge && isAcaMarketplaceYear) {
+            // HELOC ACA-Cliff Arbitrage: exhaust $0-MAGI sources & within-cliff brokerage room, then borrow HELOC before breaching 400% FPL
+            const acaCliffTarget = Math.max(0, acaRes.fpl400 - (Number(plan.strategy.acaBuffer) || 2000) * inflFactor);
+            const magiRoom = Math.max(0, acaCliffTarget - taxRes.acaMagi);
+            const brokGainRatio = brokerage > 0 ? Math.max(0, 1 - Math.min(1, brokerageBasis / brokerage)) : 0.4;
+            const maxBrokBelowCliff = brokGainRatio > 0.01 ? magiRoom / brokGainRatio : rem;
             rem -= pullFromCash(rem);
+            rem -= pullShoebox();
+            rem -= pullFromRoth(rem);
+            if (rem > 1 && maxBrokBelowCliff > 1) {
+              rem -= pullFromBrokerage(Math.min(rem, maxBrokBelowCliff));
+            }
+            if (rem > 1 && helocMaxRoom - wdHeloc > 1) {
+              const borrow = Math.min(rem, helocMaxRoom - wdHeloc);
+              wdHeloc += borrow;
+              helocBalance += borrow;
+              primaryEquity = Math.max(0, primVal - primMort - helocBalance);
+              rem -= borrow;
+            }
+            // Fallbacks only if HELOC borrowing room is exhausted
+            rem -= pullFromBrokerage(rem);
+            rem -= pullFromPreTax(rem);
+          } else if (drawdownOrder === 'aca_aware' && isAcaMarketplaceYear) {
+            // Pre-65 ACA MAGI minimization: Cash (0 MAGI) -> HSA Shoebox (0 MAGI) -> Brokerage (only gain hits MAGI) -> Roth basis (0 MAGI) -> Pre-Tax last
+            rem -= pullFromCash(rem);
+            rem -= pullShoebox();
             rem -= pullFromBrokerage(rem);
             rem -= pullFromRoth(rem);
             rem -= pullFromPreTax(rem);
@@ -1317,6 +1434,7 @@ export function runProjection(plan, options = {}) {
             rem -= pullFromPreTax(Math.min(rem, room12));
             rem -= pullFromBrokerage(rem);
             rem -= pullFromCash(rem);
+            if (isAcaMarketplaceYear) rem -= pullShoebox();
             rem -= pullFromPreTax(rem);
             rem -= pullFromRoth(rem);
           } else if (drawdownOrder === 'pro_rata') {
@@ -1332,20 +1450,22 @@ export function runProjection(plan, options = {}) {
             }
             rem -= pullFromBrokerage(rem);
             rem -= pullFromCash(rem);
+            if (isAcaMarketplaceYear) rem -= pullShoebox();
             rem -= pullFromPreTax(rem);
             rem -= pullFromRoth(rem);
           } else {
             // Standard Sequential: Taxable Brokerage -> Cash -> Pre-Tax -> Roth
             rem -= pullFromBrokerage(rem);
             rem -= pullFromCash(rem);
+            if (isAcaMarketplaceYear) rem -= pullShoebox();
             rem -= pullFromPreTax(rem);
             rem -= pullFromRoth(rem);
           }
         }
 
-        // Last resorts (early-withdrawal penalty aware): qualified HSA -> penalized Pre-Tax -> Roth earnings -> non-qualified HSA
+        // Last resorts (early-withdrawal penalty aware): qualified HSA (incl. shoebox) -> penalized Pre-Tax -> Roth earnings -> non-qualified HSA
         if (rem > 1 && hsa > 0) {
-          const qualifiedRoom = Math.max(0, healthcareTotal + irmaaCost - wdHsaQualified);
+          const qualifiedRoom = Math.max(0, healthcareTotal + irmaaCost - wdHsaQualified) + hsaShoebox;
           rem -= pullFromHsa(Math.min(rem, qualifiedRoom));
         }
         if (rem > 1) rem -= pullFromPreTax(rem, true);
@@ -1366,11 +1486,12 @@ export function runProjection(plan, options = {}) {
         dependentCost +
         oneTimeCost +
         primMortgageOutflow +
+        helocPaydown +
         healthcareTotal +
         irmaaCost;
 
-      // baseCashIn already contains HSA pulled before the loop; add only HSA pulled inside the loop
-      const totalCashProvided = baseCashIn + wdBrokerage + wdCash + wdPreTax + wdRoth + (wdHsa - hsaEarly);
+      // baseCashIn already contains HSA pulled before the loop; add only HSA pulled inside the loop & any HELOC bridge
+      const totalCashProvided = baseCashIn + wdBrokerage + wdCash + wdPreTax + wdRoth + (wdHsa - hsaEarly) + wdHeloc;
       netNeed = totalLivingOutflow + taxRes.totalTax - totalCashProvided;
       const spendableLeft = preTotal() + rothTotal() + brokerage + cash + hsa;
       if (
@@ -1380,6 +1501,7 @@ export function runProjection(plan, options = {}) {
         break;
       }
     }
+    if (wdHeloc > 0) helocTotalBorrowedReal += wdHeloc / inflFactor;
 
     // 9b. Tax-gain harvesting in the 0% federal LTCG bracket: sell & rebuy appreciated shares to reset basis.
     //     Skipped while pre-65 retirees rely on ACA subsidies; capped below the IRMAA Tier-1 cliff from age 63.
@@ -1488,6 +1610,47 @@ export function runProjection(plan, options = {}) {
     const endSpendable = preTax + roth + brokerage + cash + hsa;
     const endNetWorth = endSpendable + earmarked + primaryEquity + totalRentalEquity;
 
+    // Bucket-1 (Bonds + Cash) Years-of-Shortfall & Opportunistic 5-8 Yr Rebalancing Guardrails
+    const nonPortIncome = salaries + ssGross + Math.max(0, netRentalCashFlow) + totalPassiveIncome;
+    const annualPortfolioShortfall = Math.max(0, totalLivingOutflow + taxRes.totalTax - nonPortIncome);
+    const netPortfolioDraw = Math.max(
+      0,
+      wdBrokerage + wdCash + wdPreTax + wdRoth + wdHsa + actualTaxableRmd + seppAmount - surplusReinvested
+    );
+    let rebalanceAction = 'hold';
+    if (rebalanceMode === 'shortfall_guardrails' && isRetired && endSpendable > 0) {
+      const prevSafeDollars = bucket1Dollars !== null ? bucket1Dollars : startPortfolio * (mix.bond + mix.cash);
+      const safeBlendDenom = Math.max(1e-6, mix.bond + mix.cash);
+      const safeRet = (mix.bond * bondRet + mix.cash * cashRet) / safeBlendDenom;
+      let nextSafe =
+        eqRet < 0.04
+          ? Math.max(0, prevSafeDollars * (1 + safeRet) - netPortfolioDraw)
+          : Math.max(0, prevSafeDollars * (1 + safeRet) - netPortfolioDraw * (mix.bond + mix.cash));
+      if (annualPortfolioShortfall > 100) {
+        const yrsCovered = nextSafe / annualPortfolioShortfall;
+        if (yrsCovered <= shortfallLowerYrs) {
+          if (eqRet >= 0.04) {
+            nextSafe = Math.min(endSpendable * 0.60, shortfallRefillYrs * annualPortfolioShortfall);
+            rebalanceAction = 'refill_to_7yr';
+          } else {
+            rebalanceAction = 'hold_crash';
+          }
+        } else if (yrsCovered >= shortfallUpperYrs) {
+          nextSafe = Math.max(endSpendable * 0.08, shortfallTrimYrs * annualPortfolioShortfall);
+          rebalanceAction = 'trim_to_6yr';
+        }
+        bucket1Dollars = Math.min(endSpendable * 0.65, Math.max(endSpendable * 0.05, nextSafe));
+      } else {
+        bucket1Dollars = endSpendable * (baseMix.bond + baseMix.cash);
+      }
+    }
+    const bucket1Pct = Math.round((mix.bond + mix.cash) * 1000) / 10;
+    const bucket1Years =
+      annualPortfolioShortfall > 100
+        ? Math.min(99, Math.round(((endSpendable * (mix.bond + mix.cash)) / annualPortfolioShortfall) * 10) / 10)
+        : 99;
+    const bucket1Zone = getBucket1ZoneThresholds(pAge).zoneForPct(bucket1Pct);
+
     rows.push({
       year,
       taxYear,
@@ -1593,6 +1756,16 @@ export function runProjection(plan, options = {}) {
       totalRentalEquity,
       endNetWorth,
       mix,
+      ssColaAppliedRate: ssColaMode === 'custom' ? (Number.isFinite(ssColaRate) ? ssColaRate : yrCpi) : yrCpi,
+      wdHsaShoebox,
+      wdHeloc,
+      helocBalance,
+      helocPaydown,
+      portfolioShortfall: annualPortfolioShortfall,
+      bucket1Pct,
+      bucket1Years,
+      bucket1Zone,
+      rebalanceAction,
       returns: { eq: eqRet, bond: bondRet, cash: cashRet, blended: blendedRet },
     });
   }
@@ -1692,6 +1865,11 @@ export function runProjection(plan, options = {}) {
       irmaaYears,
       totalRothConvertedReal: Math.round(totalRothConvertedReal),
       totalHarvestedGainReal: Math.round(totalHarvestedReal),
+      totalHsaShoeboxReal: Math.round(cumHsaShoeboxReal),
+      totalHelocBorrowedReal: Math.round(helocTotalBorrowedReal),
+      totalHelocInterestReal: Math.round(helocTotalInterestReal),
+      endingHelocBalanceReal: Math.round((last.helocBalance || 0) / last.inflFactor),
+      ssColaMode,
       taxLawScenario,
       heirAfterTaxNominal: Math.round(heirAfterTaxNominal),
       heirAfterTaxReal: Math.round(heirAfterTaxReal),

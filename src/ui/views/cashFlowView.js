@@ -156,7 +156,7 @@ export function renderCashFlowView(root, store) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Year-by-Year Tax &amp; Cash-Flow Ledger (${dm === 'today' ? "Today's $" : "Future $"})</h2>
-          <p class="card-subtitle">Click any row to inspect that year in the Sankey diagram above.${includeSpouse && selectedPersonScope === 'joint' ? ` Hover any salary amount to see the ${esc(pName)} + ${esc(sName)} split.` : ''}</p>
+          <p class="card-subtitle">Click any row to inspect that year in the Sankey diagram above. Social Security receives annual ${plan.strategy?.ssColaMode === 'custom' ? `${((Number(plan.strategy.ssColaRate) || 0) * 100).toFixed(1)}% COLA` : 'CPI COLA'} (steady in Today's $, growing in Future $).${includeSpouse && selectedPersonScope === 'joint' ? ` Hover any salary or SS figure for the ${esc(pName)} + ${esc(sName)} split.` : ''}</p>
         </div>
         ${scopeNote}
       </div>
@@ -183,10 +183,14 @@ export function renderCashFlowView(root, store) {
                   includeSpouse && selectedPersonScope === 'joint'
                     ? `${pName}: ${fmtMoney(sc(r.primarySalary || 0, infl))} + ${sName}: ${fmtMoney(sc(r.spouseSalary || 0, infl))}`
                     : '';
-                const ssTip =
+                const colaPctStr = `${(((r.ssColaAppliedRate ?? plan.expenses?.inflationRate) || 0.026) * 100).toFixed(1)}%`;
+                const ssSplit =
                   includeSpouse && selectedPersonScope === 'joint'
-                    ? `${pName}: ${fmtMoney(sc(r.primarySsGross || 0, infl))} + ${sName}: ${fmtMoney(sc(r.spouseSsGross || 0, infl))}`
+                    ? `${pName}: ${fmtMoney(sc(r.primarySsGross || 0, infl))} + ${sName}: ${fmtMoney(sc(r.spouseSsGross || 0, infl))} · `
                     : '';
+                const ssTip = r.ssGross > 0
+                  ? `${ssSplit}COLA ${colaPctStr} · Future $: ${fmtMoney(r.ssGross)}/yr`
+                  : '';
                 return `
                   <tr class="${r.age === activeRow.age ? 'row-active' : r.irmaaTier > 0 ? 'row-warn' : ''}" data-pick-age="${r.age}" style="cursor:pointer">
                     <td><strong>${r.year}</strong> · Age ${r.age}${r.inLtcShock ? ' <span class="badge badge-red">LTC</span>' : ''}</td>

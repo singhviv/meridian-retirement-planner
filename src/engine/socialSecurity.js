@@ -56,27 +56,37 @@ export function evaluateSsPair(plan, pClaimAge, sClaimAge) {
   const startYear = Math.min(pBirthYear + 62, hasSpouse ? sBirthYear + 62 : pBirthYear + 62);
   const endYear = Math.max(pDeathYear, sDeathYear);
 
+  const ssColaMode = plan.strategy?.ssColaMode || 'cpi';
+  const inflRate = Number(plan.expenses?.inflationRate) || 0.026;
+  const customCola = Number(plan.strategy?.ssColaRate);
+  const realColaRatio =
+    ssColaMode === 'custom' && Number.isFinite(customCola)
+      ? (1 + customCola) / Math.max(0.5, 1 + inflRate)
+      : 1.0;
+
   let cumulativeReal = 0;
   const survivorAnnual = Math.max(pOwnAnnual, sOwnAnnual);
+  const firstClaimYear = Math.min(pBirthYear + pClaimAge, hasSpouse ? sBirthYear + sClaimAge : Infinity);
 
   for (let yr = startYear; yr <= endYear; yr++) {
     const pAge = yr - pBirthYear;
     const sAge = yr - sBirthYear;
     const pAlive = pAge <= pLon;
     const sAlive = hasSpouse && sAge <= sLon;
+    const colaAdj = realColaRatio === 1 ? 1 : Math.pow(realColaRatio, Math.max(0, yr - firstClaimYear));
 
     if (pAlive && sAlive) {
       const pClaiming = pAge >= pClaimAge;
       const sClaiming = sAge >= sClaimAge;
-      if (pClaiming) cumulativeReal += pOwnAnnual + (sClaiming ? pSpousalBoost : 0);
-      if (sClaiming) cumulativeReal += sOwnAnnual + (pClaiming ? sSpousalBoost : 0);
+      if (pClaiming) cumulativeReal += (pOwnAnnual + (sClaiming ? pSpousalBoost : 0)) * colaAdj;
+      if (sClaiming) cumulativeReal += (sOwnAnnual + (pClaiming ? sSpousalBoost : 0)) * colaAdj;
     } else if (pAlive && !sAlive) {
       if (pAge >= pClaimAge) {
-        cumulativeReal += hasSpouse ? Math.max(pOwnAnnual, sOwnAnnual) : pOwnAnnual;
+        cumulativeReal += (hasSpouse ? Math.max(pOwnAnnual, sOwnAnnual) : pOwnAnnual) * colaAdj;
       }
     } else if (!pAlive && sAlive) {
       if (sAge >= sClaimAge) {
-        cumulativeReal += Math.max(pOwnAnnual, sOwnAnnual);
+        cumulativeReal += Math.max(pOwnAnnual, sOwnAnnual) * colaAdj;
       }
     }
   }

@@ -13,13 +13,14 @@ import {
   getTaxTable,
 } from '../src/data/taxTables2026.js';
 import { buildSocialSecurityHeatmap, getSsAdjustmentFactor } from '../src/engine/socialSecurity.js';
-import { runProjection } from '../src/engine/simulation.js';
+import { runProjection, getPortfolioMixForAge, getBucket1ZoneThresholds } from '../src/engine/simulation.js';
 import { runMonteCarlo, runHistoricalCrashStressTests, wilsonInterval, calibrateGompertzMode } from '../src/engine/monteCarlo.js';
-import { compareRothPolicies, compareWithdrawalStrategies, analyzeAssetLocation, analyzeMedicareBridge, analyzeLtcOptions, analyzeWidowTaxTrap } from '../src/engine/optimizers.js';
+import { compareRothPolicies, compareWithdrawalStrategies, analyzeAssetLocation, analyzeMedicareBridge, analyzeLtcOptions, analyzeWidowTaxTrap, analyzeBucket1Readiness } from '../src/engine/optimizers.js';
 import { computeMilestones, buildIcsCalendar } from '../src/engine/milestones.js';
 import { parseNaturalLanguageScenario } from '../src/engine/nlScenarioParser.js';
 import { searchOverviewAssistant } from '../src/engine/assistantGuide.js';
 import { runStressSuite, buildStressActionItems, STRESS_PRESETS } from '../src/engine/stressLab.js';
+import { validatePlan } from '../src/engine/insights.js';
 
 const plan = createDemoPlan();
 
@@ -84,7 +85,7 @@ assert.equal(crashes.length, 4, 'All 4 historical crash eras replayed');
 
 // 7. Optimizers
 const rothCmp = compareRothPolicies(plan);
-assert.equal(rothCmp.policies.length, 6, 'All 6 Roth policies compared');
+assert.equal(rothCmp.policies.length, 7, 'All 7 Roth policies compared');
 const wdCmp = compareWithdrawalStrategies(plan);
 assert.equal(wdCmp.length, 4, 'All 4 withdrawal strategies compared');
 const loc = analyzeAssetLocation(plan);
@@ -545,4 +546,105 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.ok(Array.isArray(actions) && actions.length >= 1, 'Mitigation action items generated');
 }
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (20/20 suites)');
+// 21. Manish Early-Retiree Upgrades (Features 1-5) & Social Security CPI COLA
+{
+  // 21a. Social Security COLA: CPI mode keeps real SS flat and nominal SS rising with CPI; custom 0% COLA shrinks real SS
+  const pCpi = createDemoPlan();
+  const rCpi = runProjection(pCpi);
+  const ssClaimed = rCpi.rows.filter((r) => r.age >= 70 && r.spouseAlive && r.primaryAlive);
+  assert.ok(ssClaimed.length >= 10);
+  const realFirst = ssClaimed[0].ssGross / ssClaimed[0].inflFactor;
+  const realLast = ssClaimed[ssClaimed.length - 1].ssGross / ssClaimed[ssClaimed.length - 1].inflFactor;
+  assert.ok(Math.abs(realFirst - realLast) < 5, 'CPI-indexed SS stays constant in Today’s $');
+  assert.ok(ssClaimed[ssClaimed.length - 1].ssGross > ssClaimed[0].ssGross * 1.2, 'Nominal SS grows every year with CPI COLA');
+
+  const pZeroCola = createDemoPlan();
+  pZeroCola.strategy.ssColaMode = 'custom';
+  pZeroCola.strategy.ssColaRate = 0;
+  const rZero = runProjection(pZeroCola);
+  const ssZeroClaimed = rZero.rows.filter((r) => r.age >= 70 && r.spouseAlive && r.primaryAlive);
+  const zeroRealLast = ssZeroClaimed[ssZeroClaimed.length - 1].ssGross / ssZeroClaimed[ssZeroClaimed.length - 1].inflFactor;
+  assert.ok(zeroRealLast < realLast * 0.75, '0% custom COLA erodes purchasing power vs CPI COLA');
+
+  // 21b. Feature 1: Bucket-1 age-stepped thresholds & shortfall guardrail rebalancing
+  const z60 = getBucket1ZoneThresholds(60);
+  assert.equal(z60.safeMax, 35);
+  assert.equal(z60.zoneForPct(35), 'safe');
+  assert.equal(z60.zoneForPct(38), 'caution');
+  assert.equal(z60.zoneForPct(42), 'danger');
+  const z70 = getBucket1ZoneThresholds(70);
+  assert.equal(z70.safeMax, 40);
+  assert.equal(z70.cautionMax, 45);
+  assert.equal(z70.zoneForPct(40), 'safe');
+
+  const pB1 = createDemoPlan();
+  pB1.portfolio.rebalanceMode = 'shortfall_guardrails';
+  const rB1 = runProjection(pB1);
+  assert.ok(rB1.rows.some((r) => r.isRetired && r.bucket1Years > 0 && r.bucket1Pct > 0), 'Bucket-1 diagnostics populated');
+  const b1 = analyzeBucket1Readiness(pB1, rB1);
+  assert.ok(b1 && b1.safeMax >= 35 && b1.shortfallReal > 0, 'Bucket-1 readiness summary returned');
+
+  // 21c. Feature 2: 5-year pre-retirement linear glide
+  const pGlide = createDemoPlan();
+  pGlide.portfolio.useBondTent = false;
+  pGlide.portfolio.currentEquityPct = 80;
+  pGlide.portfolio.currentBondPct = 15;
+  pGlide.portfolio.currentCashPct = 5;
+  pGlide.portfolio.targetEquityPct = 60;
+  pGlide.portfolio.targetBondPct = 35;
+  pGlide.portfolio.targetCashPct = 5;
+  pGlide.portfolio.preRetireGlide5Yr = true;
+  const mix55 = getPortfolioMixForAge(pGlide, 55); // retireAge 60 -> t = 0
+  const mix57 = getPortfolioMixForAge(pGlide, 57); // t = 0.4 -> eq = 72%
+  const mix60 = getPortfolioMixForAge(pGlide, 60); // retired -> 60%
+  assert.ok(Math.abs(mix55.equity - 0.80) < 0.005);
+  assert.ok(Math.abs(mix57.equity - 0.72) < 0.005, 'Pre-retirement 5-yr glide interpolates smoothly');
+  assert.ok(Math.abs(mix60.equity - 0.60) < 0.005);
+
+  // 21d. Feature 3: Pre-59.5 Roth Conversion Ladder + 401(k)/Rule of 55 checks
+  const pLad = createDemoPlan();
+  pLad.household.primary.retireAge = 55;
+  pLad.household.spouse.retireAge = 55;
+  pLad.household.primary.ruleOf55 = true;
+  pLad.strategy.rothStartAge = 55;
+  pLad.strategy.rothPolicy = 'roth_ladder';
+  const rLad = runProjection(pLad);
+  assert.ok(rLad.summary.totalRothConvertedReal > 0, 'Roth ladder policy converts pre-tax dollars');
+  const valMsgs = validatePlan(pLad).map((v) => v.msg).join(' ');
+  assert.ok(/Rule of 55 applies only/i.test(valMsgs), 'Rule of 55 prior-401k warning present');
+  assert.ok(/Roth 401\(k\)/i.test(valMsgs), 'Roth 401k -> Roth IRA rollover warning present');
+
+  // 21e. Feature 4: HSA Receipt Shoebox provides tax- & penalty-free pre-65 bridge liquidity
+  const pShoe = createDemoPlan();
+  pShoe.household.primary.retireAge = 56;
+  pShoe.household.spouse.retireAge = 56;
+  pShoe.accounts.cash = 0;
+  pShoe.accounts.brokerage = 0;
+  pShoe.accounts.roth = 0;
+  pShoe.accounts.hsa = 120000;
+  pShoe.accounts.hsaShoeboxReceipts = 45000;
+  pShoe.strategy.drawdownOrder = 'aca_aware';
+  const rShoe = runProjection(pShoe);
+  assert.ok(rShoe.summary.totalHsaShoeboxReal > 0, 'HSA shoebox reimbursed during pre-65 gap');
+
+  // 21f. Feature 5: HELOC ACA-Cliff Bridge avoids over-cliff MAGI and repays post-65
+  const pHeloc = createDemoPlan();
+  pHeloc.household.dependents = [];
+  pHeloc.household.primary.retireAge = 49;
+  pHeloc.household.spouse.retireAge = 47;
+  pHeloc.accounts.cash = 0;
+  pHeloc.accounts.roth = 0;
+  pHeloc.accounts.brokerage = 300000;
+  pHeloc.accounts.brokerageBasisPct = 10; // heavy gain -> selling breaches couple $84,600 400% FPL
+  pHeloc.strategy.drawdownOrder = 'aca_aware';
+  pHeloc.strategy.rothPolicy = 'none';
+  pHeloc.strategy.helocAcaBridge = true;
+  const rHeloc = runProjection(pHeloc);
+  assert.ok(rHeloc.summary.totalHelocBorrowedReal > 0, 'HELOC bridge tapped to avoid ACA cliff');
+  assert.equal(rHeloc.summary.endingHelocBalanceReal, 0, 'HELOC bridge repaid post-65');
+  const brHeloc = analyzeMedicareBridge(pHeloc, rHeloc);
+  assert.ok(brHeloc.helocComparison.overCliffYearsNoHeloc > brHeloc.helocComparison.overCliffYearsWithHeloc, 'HELOC eliminates ACA cliff breaches');
+  assert.ok(brHeloc.helocComparison.gapHealthSavedReal > 0, 'HELOC preserves ACA subsidies');
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (21/21 suites)');

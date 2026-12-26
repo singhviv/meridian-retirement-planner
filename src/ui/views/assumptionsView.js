@@ -133,6 +133,11 @@ export function renderAssumptionsView(root, store) {
           ])}
           ${numField(plan, 'strategy.ssHaircutPct', 'Social Security cut (%)', 'Trustees project ~23% if Congress does nothing.', 'step="1" min="0" max="50"')}
           ${numField(plan, 'strategy.ssHaircutYear', 'Cut starts in year', '', 'step="1" min="2027" max="2045"')}
+          ${selectField(plan, 'strategy.ssColaMode', 'Social Security COLA', [
+            { value: 'cpi', label: 'Match CPI inflation (Statutory SSA COLA)' },
+            { value: 'custom', label: 'Custom annual COLA rate' },
+          ], 'CPI-linked keeps Today’s $ flat while Future $ increases with CPI.')}
+          ${numField(plan, 'strategy.ssColaRate', 'Custom SS COLA (decimal, e.g. 0.02)', 'Applied post-claim only when Custom COLA is selected.', 'step="0.002" min="0" max="0.08"')}
           ${numField(plan, 'strategy.acaBenchmark40Monthly', 'ACA benchmark silver, age 40 ($/mo)', 'Look up your county on healthcare.gov; engine age-rates it.', 'step="5" min="250" max="1500"')}
           ${numField(plan, 'accounts.rothBasisPct', 'Roth balance that is contributions (%)', 'Withdrawable any time tax- & penalty-free.', 'step="1" min="0" max="100"')}
           ${numField(plan, 'accounts.jointSplitPrimaryPct', `"Joint" IRA/Roth attributed to ${pName} (%)`, 'Drives per-owner RMD and 59½ timing.', 'step="5" min="0" max="100"')}

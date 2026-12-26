@@ -82,6 +82,10 @@ export function renderMedicareLtcView(root, store) {
                   ${bridge.gapRows
                     .map((r) => {
                       const sc = (v) => displayFromNominal(v, r.inflFactor, dm);
+                      const tags = [
+                        r.wdHsaShoebox > 0 ? `<span class="badge badge-purple" title="HSA Shoebox tax-free draw: ${esc(fmtMoney(sc(r.wdHsaShoebox)))}">HSA Shoebox</span>` : '',
+                        r.wdHeloc > 0 ? `<span class="badge badge-blue" title="HELOC Bridge borrowed: ${esc(fmtMoney(sc(r.wdHeloc)))}">HELOC ${esc(fmtCompact(sc(r.wdHeloc)))}</span>` : '',
+                      ].filter(Boolean).join(' ');
                       return `
                         <tr class="${r.acaOverCliff ? 'row-warn' : ''}">
                           <td><strong>${r.year}</strong> · Age ${r.age}</td>
@@ -89,7 +93,7 @@ export function renderMedicareLtcView(root, store) {
                           <td class="num"><strong>${esc(fmtMoney(sc(r.acaFpl400 || 0)))}</strong></td>
                           <td class="num">${esc(fmtMoney(sc(r.magi)))}</td>
                           <td class="num"><strong>${Math.round(r.acaFplPct)}%</strong></td>
-                          <td><span class="badge ${r.acaOverCliff ? 'badge-amber' : 'badge-green'}">${r.acaOverCliff ? 'Over 400% Cliff' : 'Subsidy Eligible'}</span></td>
+                          <td><span class="badge ${r.acaOverCliff ? 'badge-amber' : 'badge-green'}">${r.acaOverCliff ? 'Over 400% Cliff' : 'Subsidy Eligible'}</span> ${tags}</td>
                           <td class="num">${esc(fmtMoney(sc(r.acaSubsidy)))}</td>
                           <td class="num">${esc(fmtMoney(sc(r.healthcareTotal)))}</td>
                         </tr>`;
@@ -97,6 +101,46 @@ export function renderMedicareLtcView(root, store) {
                     .join('')}
                 </tbody>
               </table>
+            </div>
+
+            <div class="grid-2" style="margin-top:14px">
+              <div class="callout" style="margin:0">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                  <strong>HSA “Receipt Shoebox” ($0-MAGI Bridge)</strong>
+                  <span class="badge badge-purple">${esc(fmtMoney(plan.accounts.hsaShoeboxReceipts || 0))} Saved</span>
+                </div>
+                <p class="muted-sm" style="margin:6px 0 8px">
+                  Unreimbursed medical receipts paid out-of-pocket while working can be pulled from your HSA before age 65 with <strong>$0 tax, $0 penalty, and $0 ACA MAGI</strong>.
+                </p>
+                <div class="field" style="max-width:260px">
+                  <label for="med-hsa-shoebox">Saved Unreimbursed Receipts ($)</label>
+                  <input id="med-hsa-shoebox" type="number" min="0" step="1000" value="${Number(plan.accounts.hsaShoeboxReceipts) || 0}" />
+                </div>
+              </div>
+
+              <div class="callout ${bridge.helocComparison?.worthConsidering ? 'callout-green' : ''}" style="margin:0">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                  <strong>HELOC vs. ACA 400% FPL Cliff Arbitrage</strong>
+                  <span class="badge ${bridge.helocComparison?.worthConsidering ? 'badge-green' : 'badge-blue'}">
+                    ${bridge.helocComparison?.netArbitrageReal > 0 ? `+${esc(fmtCompact(bridge.helocComparison.netArbitrageReal))} Net Saved` : 'No Cliff Benefit Needed'}
+                  </span>
+                </div>
+                <p class="muted-sm" style="margin:6px 0 8px">
+                  When pre-65 withdrawals would breach 400% FPL, borrowing via HELOC keeps MAGI under the cliff (and repays post-65).
+                  Gap Health Saved: <strong>${esc(fmtCompact(bridge.helocComparison?.gapHealthSavedReal || 0))}</strong> vs. HELOC Interest: <strong>${esc(fmtCompact(bridge.helocComparison?.totalHelocInterestReal || 0))}</strong>
+                  (${bridge.helocComparison?.overCliffYearsNoHeloc || 0} → ${bridge.helocComparison?.overCliffYearsWithHeloc || 0} cliff yrs).
+                </p>
+                <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+                  <label class="check-row">
+                    <input type="checkbox" id="med-heloc-bridge" ${plan.strategy.helocAcaBridge ? 'checked' : ''} />
+                    <strong>Enable HELOC ACA-Cliff Bridge</strong>
+                  </label>
+                  <div class="field" style="width:120px">
+                    <label for="med-heloc-rate">HELOC APR (%)</label>
+                    <input id="med-heloc-rate" type="number" min="2" max="15" step="0.25" value="${((Number(plan.strategy.helocRate) || 0.075) * 100).toFixed(2)}" />
+                  </div>
+                </div>
+              </div>
             </div>
           </div>`
           : ''
@@ -148,6 +192,19 @@ export function renderMedicareLtcView(root, store) {
 
   root.querySelector('#aca-cliff-guard-toggle')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.strategy.acaCliffGuard = e.target.checked; });
+  });
+
+  root.querySelector('#med-hsa-shoebox')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.accounts.hsaShoeboxReceipts = Math.max(0, parseFloat(e.target.value) || 0); });
+  });
+
+  root.querySelector('#med-heloc-bridge')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.helocAcaBridge = e.target.checked; });
+  });
+
+  root.querySelector('#med-heloc-rate')?.addEventListener('change', (e) => {
+    const pct = Math.max(2, Math.min(15, parseFloat(e.target.value) || 7.5));
+    store.mutateActivePlan((p) => { p.strategy.helocRate = pct / 100; });
   });
 
   root.querySelector('#ltc-shock-toggle')?.addEventListener('change', (e) => {

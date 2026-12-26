@@ -294,7 +294,7 @@ function renderIncomeTab(plan) {
         <div class="card-header">
           <div>
             <h2 class="card-title">${esc(hh.primary.name)}: Salary, Savings &amp; Social Security</h2>
-            <p class="card-subtitle">Estimated SS at Age ${hh.primary.ssClaimAge}: <strong>${esc(fmtMoney(pSsYr / 12))}/mo</strong> (${esc(fmtMoney(pSsYr))}/yr)</p>
+            <p class="card-subtitle">Estimated SS at Age ${hh.primary.ssClaimAge}: <strong>${esc(fmtMoney(pSsYr / 12))}/mo</strong> (${esc(fmtMoney(pSsYr))}/yr · COLA: ${plan.strategy?.ssColaMode === 'custom' ? `${((Number(plan.strategy.ssColaRate) || 0) * 100).toFixed(1)}%` : 'CPI-indexed'})</p>
           </div>
         </div>
         <div class="form-grid-2">
@@ -316,7 +316,7 @@ function renderIncomeTab(plan) {
             <div class="card-header">
               <div>
                 <h2 class="card-title">${esc(hh.spouse.name)}: Salary, Savings &amp; Social Security</h2>
-                <p class="card-subtitle">Estimated SS at Age ${hh.spouse.ssClaimAge}: <strong>${esc(fmtMoney(sSsYr / 12))}/mo</strong> (${esc(fmtMoney(sSsYr))}/yr)</p>
+                <p class="card-subtitle">Estimated SS at Age ${hh.spouse.ssClaimAge}: <strong>${esc(fmtMoney(sSsYr / 12))}/mo</strong> (${esc(fmtMoney(sSsYr))}/yr · COLA: ${plan.strategy?.ssColaMode === 'custom' ? `${((Number(plan.strategy.ssColaRate) || 0) * 100).toFixed(1)}%` : 'CPI-indexed'})</p>
               </div>
             </div>
             <div class="form-grid-2">
@@ -599,7 +599,12 @@ function renderAccountsTab(plan, eff) {
               <td><span class="badge badge-purple">Medical / LTC Free</span></td>
               <td>${ownerSelectHtml(a.owners?.hsa || 'Primary', 'data-core-owner="hsa"')}</td>
               <td><input class="input-inline" type="number" min="0" step="any" data-bind-num="accounts.hsa" value="${a.hsa}" /></td>
-              <td class="muted-sm">Preserved for late-life healthcare &amp; LTC</td>
+              <td>
+                <div style="display:flex;align-items:center;gap:6px" title="Unreimbursed medical receipts ('shoebox') can be pulled tax- &amp; MAGI-free before age 65">
+                  <span class="muted-sm">Receipt Shoebox $</span>
+                  <input class="input-inline" style="width:88px" type="number" min="0" step="500" data-bind-num="accounts.hsaShoeboxReceipts" value="${a.hsaShoeboxReceipts || 0}" />
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -665,7 +670,7 @@ function renderAccountsTab(plan, eff) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Portfolio Allocation, Duration &amp; 5-Year Bond Tent</h2>
-          <p class="card-subtitle">Specify what portfolio mix you want to maintain, until what age, and enable the retirement Bond Tent.</p>
+          <p class="card-subtitle">Specify what portfolio mix you want to maintain, until what age, pre-retirement glide ramp, and rebalancing mode.</p>
         </div>
       </div>
       <div class="form-grid-3">
@@ -680,9 +685,16 @@ function renderAccountsTab(plan, eff) {
         <div class="field"><label>Maintain Target Mix Until Age</label><input type="number" min="60" max="100" data-bind-num="portfolio.maintainUntilAge" value="${pf.maintainUntilAge}" /></div>
         <div class="field"><label>Post-Target Equities (%)</label><input type="number" min="15" max="85" data-bind-num="portfolio.postTargetEquityPct" value="${pf.postTargetEquityPct}" /></div>
         <div class="field">
-          <label>5-Year Bond Tent Protection</label>
-          <label class="check-row" style="margin-top:6px"><input type="checkbox" id="pf-bond-tent" ${pf.useBondTent ? 'checked' : ''} /> Shift +${pf.bondTentExtraBondsPct}% to bonds around retirement</label>
+          <label for="pf-rebalance-mode">Rebalancing Mode</label>
+          <select id="pf-rebalance-mode">
+            <option value="fixed_mix" ${(pf.rebalanceMode || 'fixed_mix') === 'fixed_mix' ? 'selected' : ''}>Fixed % Rebalancing</option>
+            <option value="shortfall_guardrails" ${pf.rebalanceMode === 'shortfall_guardrails' ? 'selected' : ''}>Bucket-1 Shortfall Guardrails (5–8 Yr)</option>
+          </select>
         </div>
+      </div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:10px">
+        <label class="check-row"><input type="checkbox" id="pf-bond-tent" ${pf.useBondTent ? 'checked' : ''} /> 5-Yr Bond Tent (+${pf.bondTentExtraBondsPct}% bonds around retirement)</label>
+        <label class="check-row"><input type="checkbox" id="pf-glide-5yr" ${pf.preRetireGlide5Yr ? 'checked' : ''} /> 5-Yr Pre-Retire Gradual Glide (linear ramp into target mix)</label>
       </div>
     </div>
   `;
@@ -1160,6 +1172,12 @@ function bindPlanTabEvents(root, store, activeTab) {
     });
     root.querySelector('#pf-bond-tent')?.addEventListener('change', (e) => {
       store.mutateActivePlan((p) => { p.portfolio.useBondTent = e.target.checked; }, { immediate: true });
+    });
+    root.querySelector('#pf-glide-5yr')?.addEventListener('change', (e) => {
+      store.mutateActivePlan((p) => { p.portfolio.preRetireGlide5Yr = e.target.checked; }, { immediate: true });
+    });
+    root.querySelector('#pf-rebalance-mode')?.addEventListener('change', (e) => {
+      store.mutateActivePlan((p) => { p.portfolio.rebalanceMode = e.target.value; }, { immediate: true });
     });
   }
 
