@@ -268,6 +268,15 @@ const HELP_CATALOG = {
     basis: 'mutateActivePlan() · overviewView.js',
     demoKey: 'overview',
   },
+  'card-getting-started': {
+    title: 'Getting Started 4-Step Workflow',
+    category: 'Quick Start',
+    tldr: 'A clickable roadmap showing where to enter your numbers first (Step 1: Your Plan) and how to review, optimize, stress test, and act next.',
+    meaning: 'Meridian pre-loads Alex & Maya as a live demo household. Click any Step 1 pill to replace their ages, income, spending, accounts, or home with yours, then follow Steps 2–4 to optimize taxes, withdrawals, and risk.',
+    rules: 'Use "Hide Guide" anytime once you know your way around — your choice is remembered in this browser.',
+    basis: 'renderOverviewView() · overviewView.js',
+    demoKey: 'overview',
+  },
   'card-crashes': {
     title: 'Historical Crash Stress Tester',
     category: 'Sequence Risk',

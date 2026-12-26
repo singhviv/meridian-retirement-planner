@@ -46,6 +46,7 @@ export const NON_CALC_HELP_KEYS = new Set([
   'card-accounts-add',
   'card-versions',
   'card-goal-demos',
+  'card-getting-started',
 ]);
 
 // Comprehensive Calculation Help catalog:

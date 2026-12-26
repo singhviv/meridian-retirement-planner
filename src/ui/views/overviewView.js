@@ -114,7 +114,105 @@ export function renderOverviewView(root, store) {
       </div>
     </section>
 
-    <div class="grid-4">
+    ${(() => {
+      let flowCollapsed = false;
+      try {
+        flowCollapsed = localStorage.getItem('meridian_overview_flow_collapsed') === '1';
+      } catch {}
+      return `
+      <section class="card flow-guide-card" data-help="card-getting-started" data-no-calc aria-label="Getting Started Flow Chart">
+        <div class="card-header" style="margin-bottom:${flowCollapsed ? '0' : '12px'}">
+          <div>
+            <h2 class="card-title">🗺️ Where to Start &amp; What You Can Do Next <span class="hh-q">?</span></h2>
+            <p class="card-subtitle">New to Meridian? Follow this 4-step flow — click any box or chip below to jump straight to that screen.</p>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-xs btn-secondary" id="ov-toggle-flow">${flowCollapsed ? 'Show Flow Chart ▾' : 'Hide Guide ▴'}</button>
+          </div>
+        </div>
+        ${flowCollapsed ? '' : `
+        <div class="flow-board">
+          <div class="flow-step flow-step-start">
+            <div class="flow-step-head">
+              <span class="flow-num">1</span>
+              <div>
+                <div class="flow-step-tag">START HERE · ~3 MIN</div>
+                <div class="flow-step-title">Enter Your Inputs</div>
+              </div>
+            </div>
+            <p class="flow-step-desc">Replace the Alex &amp; Maya sample with your household across 5 tabs:</p>
+            <div class="flow-links">
+              <button type="button" class="flow-chip" data-flow-view="plan" data-flow-tab="household">Ages, Filing &amp; States</button>
+              <button type="button" class="flow-chip" data-flow-view="plan" data-flow-tab="income">Salaries, SS &amp; Pensions</button>
+              <button type="button" class="flow-chip" data-flow-view="plan" data-flow-tab="expenses">Annual Spending</button>
+              <button type="button" class="flow-chip" data-flow-view="plan" data-flow-tab="accounts">IRA, Roth &amp; Brokerage</button>
+              <button type="button" class="flow-chip" data-flow-view="plan" data-flow-tab="realestate">Home &amp; Rentals</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-xs flow-cta" data-flow-view="plan" data-flow-tab="household">Start Step 1: Your Plan →</button>
+          </div>
+
+          <div class="flow-arrow" aria-hidden="true">→</div>
+
+          <div class="flow-step">
+            <div class="flow-step-head">
+              <span class="flow-num">2</span>
+              <div>
+                <div class="flow-step-tag">CHECK BASELINE</div>
+                <div class="flow-step-title">Review Forecast &amp; Taxes</div>
+              </div>
+            </div>
+            <p class="flow-step-desc">See if your plan survives 500 trials &amp; inspect every year’s IRS/state math:</p>
+            <div class="flow-links">
+              <button type="button" class="flow-chip" data-flow-scroll="#ov-kpi-row">Readiness KPIs &amp; Bands</button>
+              <button type="button" class="flow-chip" data-flow-view="cashflow">Cash Flow &amp; Tax Ledger</button>
+              <button type="button" class="flow-chip" data-flow-view="assumptions">Return Model &amp; CSV Import</button>
+              <button type="button" class="flow-chip" data-flow-view="alerts">Key Dates (.ics Alerts)</button>
+            </div>
+          </div>
+
+          <div class="flow-arrow" aria-hidden="true">→</div>
+
+          <div class="flow-step">
+            <div class="flow-step-head">
+              <span class="flow-num">3</span>
+              <div>
+                <div class="flow-step-tag">OPTIMIZE</div>
+                <div class="flow-step-title">Cut Taxes &amp; Protect Income</div>
+              </div>
+            </div>
+            <p class="flow-step-desc">Test Roth conversions, guardrails, Social Security timing &amp; ACA subsidies:</p>
+            <div class="flow-links">
+              <button type="button" class="flow-chip" data-flow-view="roth">Roth Conversions &amp; IRMAA</button>
+              <button type="button" class="flow-chip" data-flow-view="withdrawals">Guardrails &amp; 9×9 SS Grid</button>
+              <button type="button" class="flow-chip" data-flow-view="medicare">ACA 400% Cliff &amp; LTC</button>
+              <button type="button" class="flow-chip" data-flow-view="insights">Tornado &amp; Auto-Optimizer</button>
+            </div>
+          </div>
+
+          <div class="flow-arrow" aria-hidden="true">→</div>
+
+          <div class="flow-step">
+            <div class="flow-step-head">
+              <span class="flow-num">4</span>
+              <div>
+                <div class="flow-step-tag">STRESS TEST &amp; ACT</div>
+                <div class="flow-step-title">Stress Test, Compare &amp; Execute</div>
+              </div>
+            </div>
+            <p class="flow-step-desc">Pressure-test shocks, clone what-ifs, and export your checklist:</p>
+            <div class="flow-links">
+              <button type="button" class="flow-chip" data-flow-view="stress">⚡ Stress Test Lab</button>
+              <button type="button" class="flow-chip" data-flow-view="scenarios">Side-by-Side Scenarios</button>
+              <button type="button" class="flow-chip" data-flow-view="action">Action Plan &amp; Diffs</button>
+              <button type="button" class="flow-chip" data-flow-view="demos">🎯 Video Goal Playbooks</button>
+            </div>
+          </div>
+        </div>
+        `}
+      </section>`;
+    })()}
+
+    <div class="grid-4" id="ov-kpi-row">
       <div class="kpi-card" data-help="kpi-success">
         <div class="kpi-label">Monte Carlo Readiness <span class="hh-q">?</span></div>
         <div class="kpi-value ${successClass}">${mc.successRate}%${mc.provisional ? '<span class="mc-refining">refining…</span>' : ''}</div>
@@ -325,6 +423,28 @@ export function renderOverviewView(root, store) {
   `;
 
   root.querySelector('#ov-go-plan')?.addEventListener('click', () => store.setActiveView('plan'));
+  root.querySelector('#ov-toggle-flow')?.addEventListener('click', () => {
+    try {
+      const cur = localStorage.getItem('meridian_overview_flow_collapsed') === '1';
+      localStorage.setItem('meridian_overview_flow_collapsed', cur ? '0' : '1');
+    } catch {}
+    renderOverviewView(root, store);
+  });
+  root.querySelectorAll('[data-flow-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const v = btn.getAttribute('data-flow-view');
+      const tab = btn.getAttribute('data-flow-tab');
+      if (tab) store.activePlanTab = tab;
+      if (v) store.setActiveView(v);
+    });
+  });
+  root.querySelectorAll('[data-flow-scroll]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sel = btn.getAttribute('data-flow-scroll');
+      const target = sel ? root.querySelector(sel) : null;
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
   root.querySelector('#ov-open-snapshot')?.addEventListener('click', () => {
     document.getElementById('btn-snapshot')?.click();
   });
