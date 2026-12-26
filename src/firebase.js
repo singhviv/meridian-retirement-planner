@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  reauthenticateWithPopup,
   signOut,
   onAuthStateChanged,
 } from 'firebase/auth';
@@ -136,3 +137,96 @@ export function subscribeAuth(callback) {
   }
   return onAuthStateChanged(auth, callback);
 }
+
+export async function createHsaReceiptsDriveFolder({
+  folderName = 'Meridian — HSA Receipt Shoebox',
+  shareWithEmails = [],
+} = {}) {
+  const user = isCloudConfigured ? auth?.currentUser : null;
+  if (!user) {
+    return {
+      fallbackOpenDrive: true,
+      reason: 'Google Drive API creation requires Cloud Sync sign-in. In Demo / Local mode, create a folder in Google Drive and paste its URL here.',
+    };
+  }
+
+  const provider = new GoogleAuthProvider();
+  provider.addScope('https://www.googleapis.com/auth/drive.file');
+  const params = { prompt: 'consent' };
+  if (user.email) params.login_hint = user.email;
+  provider.setCustomParameters(params);
+
+  const result = await reauthenticateWithPopup(user, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const accessToken = credential?.accessToken;
+  if (!accessToken) {
+    throw new Error('Google Drive access token was not granted. Please retry consent or paste a Drive folder URL.');
+  }
+
+  const createResp = await fetch(
+    'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink,owners(emailAddress)',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: String(folderName || 'Meridian — HSA Receipt Shoebox').trim(),
+        mimeType: 'application/vnd.google-apps.folder',
+      }),
+    }
+  );
+  const created = await createResp.json().catch(() => ({}));
+  if (!createResp.ok || !created?.id) {
+    const msg = created?.error?.message || `Google Drive API HTTP ${createResp.status}`;
+    throw new Error(msg);
+  }
+
+  const ownerEmail = created?.owners?.[0]?.emailAddress || user.email || '';
+  const folderUrl =
+    created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`;
+
+  const ownerLower = String(ownerEmail || '').toLowerCase();
+  const targets = [...new Set((shareWithEmails || []).map((e) => String(e || '').trim().toLowerCase()))]
+    .filter((e) => e && e.includes('@') && e !== ownerLower);
+
+  const sharedWith = [];
+  const shareWarnings = [];
+  for (const emailAddress of targets) {
+    try {
+      const pResp = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(created.id)}/permissions?sendNotificationEmail=false`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            type: 'user',
+            role: 'writer',
+            emailAddress,
+          }),
+        }
+      );
+      if (pResp.ok) sharedWith.push(emailAddress);
+      else {
+        const pErr = await pResp.json().catch(() => ({}));
+        shareWarnings.push(`${emailAddress}: ${pErr?.error?.message || pResp.status}`);
+      }
+    } catch (err) {
+      shareWarnings.push(`${emailAddress}: ${err?.message || 'share failed'}`);
+    }
+  }
+
+  return {
+    folderId: created.id,
+    folderName: created.name || folderName,
+    folderUrl,
+    ownerEmail,
+    sharedWith,
+    shareWarnings,
+  };
+}
+

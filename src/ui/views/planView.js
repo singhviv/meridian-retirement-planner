@@ -602,9 +602,14 @@ function renderAccountsTab(plan, eff) {
               <td>${ownerSelectHtml(a.owners?.hsa || 'Primary', 'data-core-owner="hsa"')}</td>
               <td><input class="input-inline" type="number" min="0" step="any" data-bind-num="accounts.hsa" value="${a.hsa}" /></td>
               <td>
-                <div style="display:flex;align-items:center;gap:6px" title="Unreimbursed medical receipts ('shoebox') can be pulled tax- &amp; MAGI-free before age 65">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap" title="Unreimbursed medical receipts ('shoebox') can be pulled tax- &amp; MAGI-free before age 65">
                   <span class="muted-sm">Receipt Shoebox $</span>
                   <input class="input-inline" style="width:88px" type="number" min="0" step="500" data-bind-num="accounts.hsaShoeboxReceipts" value="${a.hsaShoeboxReceipts || 0}" />
+                  ${
+                    /^https?:\/\//i.test(String(a.hsaReceiptFolderUrl || '').trim())
+                      ? `<a class="btn btn-xs btn-secondary" href="${esc(String(a.hsaReceiptFolderUrl).trim())}" target="_blank" rel="noopener noreferrer" title="Open Google Drive Receipts Folder${a.hsaReceiptFolderOwner ? ` (${esc(a.hsaReceiptFolderOwner)})` : ''}">Receipts Folder ↗</a>`
+                      : `<button type="button" class="btn btn-xs btn-secondary" id="btn-plan-hsa-folder" title="Create or link a Google Drive folder for HSA receipts on Medicare &amp; LTC">Drive Folder →</button>`
+                  }
                 </div>
               </td>
             </tr>
@@ -1102,6 +1107,9 @@ function bindPlanTabEvents(root, store, activeTab) {
   }
 
   if (activeTab === 'accounts') {
+    root.querySelector('#btn-plan-hsa-folder')?.addEventListener('click', () => {
+      store.setActiveView('medicare');
+    });
     root.querySelector('#btn-stamp-snapshot-today')?.addEventListener('click', () => {
       const todayIso = new Date().toISOString().slice(0, 10);
       store.mutateActivePlan((p) => {

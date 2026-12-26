@@ -302,8 +302,8 @@ const CALC_CATALOG = {
     title: '4-Iteration Annual Headroom Solver',
     category: 'IRS Headroom & Torpedo',
     source: 'computeRothHeadroom() · taxEngine.js',
-    how: 'Solves 4 iterations for optimal conversion C: each iteration recomputes Taxable SS(other + C) and OBBBA senior bonus reduction(AGI + ΔSS), then takes C = min(preTaxAvailable, targetBracketCap + StdDed − baseOrd − TaxableSS, irmaaCap − buffer − baseMagi (for ages ≥63), aca400FplCap − buffer − acaMagi (when ACA Guard active)). Also reports ltcgBumped (gains pushed from 0% to 15% LTCG).',
-    why: 'A simple subtraction fails whenever Social Security is taxed or OBBBA phase-outs apply, because each $1 converted can pull $0.85 more SS into AGI (up to 1.85× bracket consumption) and phase out $0.06 of senior deduction.',
+    how: 'Solves 4 iterations for optimal conversion C: each iteration recomputes Taxable SS(other + C) and OBBBA senior bonus reduction(AGI + ΔSS), then takes C = min(preTaxAvailable, targetBracketCap + StdDed − baseOrd − TaxableSS, irmaaCap − buffer − baseMagi (for ages ≥63), aca400FplCap − buffer − acaMagi (when ACA Guard active, shown in ACA Room (<65))). Also reports ltcgBumped (gains pushed from 0% to 15% LTCG).',
+    why: 'A simple subtraction fails whenever Social Security is taxed or OBBBA phase-outs apply, because each $1 converted can pull $0.85 more SS into AGI (up to 1.85× bracket consumption) and phase out $0.06 of senior deduction. Caps voluntary Roth conversions without restricting baseline income or living-expense draws.',
     assumptions: 'Assumes conversion is executed uniformly across Pre-Tax balances of Primary & Spouse in proportion to their Pre-Tax share. IRMAA cliff guard activates starting age 63 (2-year lookback before Medicare at 65).',
   },
   'card-roth-window': {
@@ -383,8 +383,8 @@ const CALC_CATALOG = {
     title: 'Pre-65 ACA Bridge, HSA Shoebox & HELOC Cliff Arbitrage',
     category: 'Healthcare & ACA PTC',
     source: 'calcAcaAnnualCost() & analyzeMedicareBridge() · simulation.js',
-    how: 'ACA MAGI = AGI + taxExemptInterest + untaxedSocialSecurity. Household size = living spouses + active dependents. Above 400% FPL: $0 subsidy (hard cliff). Saved HSA Shoebox Receipts reimburse tax-, penalty-, and MAGI-free before 65. When HELOC ACA-Cliff Bridge is enabled, pre-65 shortfalls beyond Cash/HSA Shoebox/Roth basis/below-cliff Brokerage borrow against up to 70% of primary home equity at helocRate ($0 MAGI) and repay automatically after age 65.',
-    why: 'Enhanced ACA subsidies expired after 2025, restoring the cliff where $1 over 400% FPL costs $10k–$25k+ in lost tax credits. Shoebox HSA receipts and temporary HELOC liquidity preserve those subsidies when net interest is smaller than the lost tax credit.',
+    how: 'ACA MAGI = AGI + taxExemptInterest + untaxedSocialSecurity. Household size = living spouses + active dependents. Above 400% FPL: $0 subsidy (hard cliff). Checking Cap Pre-65 Roth Conversions caps voluntary conversions ≤ max(0, 400% FPL − acaBuffer − baselineMagi) shown in Roth Conv. & Roth & Tax Map → ACA Room (<65). Saved HSA Shoebox Receipts reimburse tax-, penalty-, and MAGI-free before 65 (with optional admin-owned Google Drive folder link). HELOC Bridge borrows shortfalls above cash/shoebox/Roth basis up to 70% home equity ($0 MAGI) and repays post-65.',
+    why: 'Enhanced ACA subsidies expired after 2025, restoring the cliff where $1 over 400% FPL costs $10k–$25k+ in lost tax credits. Making Roth caps explicit clarifies when baseline income vs. conversions push MAGI over 400% FPL, while HSA Shoebox receipts and HELOC liquidity preserve credits.',
     assumptions: 'National benchmark $625/mo for a 40-yr-old can be customized by county under Assumptions & Model. COBRA automatically transitions to ACA Marketplace after 18 months (gapYearIndex ≥ 2). HELOC debt nets directly against Primary Home equity and repays post-65.',
   },
   'card-ltc': {

@@ -113,7 +113,7 @@ export function renderRothView(root, store) {
         </div>
         <label class="check-row" style="margin-top:10px">
           <input type="checkbox" id="roth-aca-guard" ${plan.strategy.acaCliffGuard ? 'checked' : ''} />
-          <span><strong>ACA 400% FPL Cliff Guard (Pre-65):</strong> Cap Roth conversions below 400% FPL during pre-Medicare bridge years to preserve ACA subsidies.</span>
+          <span><strong>ACA 400% FPL Cliff Guard (Pre-65):</strong> Cap voluntary Roth conversions below 400% FPL (exact annual limits appear in <strong>ACA Room (&lt;65)</strong> below; does not restrict baseline income or spending draws).</span>
         </label>
       </div>
 
@@ -221,8 +221,8 @@ export function renderRothView(root, store) {
     <div class="card" data-help="card-roth-audit">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Year-by-Year 3-Step Headroom Audit <span class="hh-q">?</span></h2>
-          <p class="card-subtitle">Step 1: Taxable SS + Baseline Income → Step 2: Bracket Room → Step 3: 2-Year IRMAA Cliff Limit.</p>
+          <h2 class="card-title">Year-by-Year Headroom Audit <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">Step 1: Taxable SS + Baseline Income → Step 2: Bracket Room → Step 3: 2-Year IRMAA Cliff Limit${plan.strategy.acaCliffGuard ? ' → Step 4: Pre-65 ACA 400% FPL Cap' : ''}.</p>
         </div>
       </div>
       <div class="table-wrap" style="max-height:360px;overflow-y:auto">
@@ -233,6 +233,7 @@ export function renderRothView(root, store) {
               <th class="num">MAGI</th>
               <th class="num">Bracket Room</th>
               <th class="num">IRMAA Room</th>
+              <th class="num">ACA Room (&lt;65)</th>
               <th>Binding Limiter</th>
               <th class="num">Planned Conversion</th>
               <th>IRMAA Tier</th>
@@ -242,12 +243,22 @@ export function renderRothView(root, store) {
             ${activeRows
               .map((r) => {
                 const sc = (v) => displayFromNominal(v, r.inflFactor, dm);
+                const acaRoomVal = r.rothAudit?.acaRoom;
+                const acaRoomHtml =
+                  acaRoomVal != null
+                    ? acaRoomVal <= 0
+                      ? '<strong style="color:var(--red)">$0 (At/Over Cliff)</strong>'
+                      : esc(fmtMoney(sc(acaRoomVal)))
+                    : plan.strategy.acaCliffGuard
+                      ? `<span class="muted-sm">${r.age >= 65 ? 'N/A (65+)' : r.rothAudit?.limiter === 'Outside Window' ? 'Outside Window' : 'Not ACA Yr'}</span>`
+                      : '<span class="muted-sm">Guard OFF</span>';
                 return `
                   <tr class="${r.irmaaTier > 0 ? 'row-warn' : ''}">
                     <td><strong>${r.year}</strong> · Age ${r.age}</td>
                     <td class="num">${esc(fmtMoney(sc(r.magi)))}</td>
                     <td class="num">${esc(fmtMoney(sc(r.rothAudit?.bracketRoom || 0)))}</td>
                     <td class="num">${r.rothAudit?.irmaaRoom != null ? esc(fmtMoney(sc(r.rothAudit.irmaaRoom))) : 'N/A (<63)'}</td>
+                    <td class="num">${acaRoomHtml}</td>
                     <td><span class="badge">${esc(r.rothAudit?.limiter || '—')}</span></td>
                     <td class="num"><strong style="color:var(--accent)">${esc(fmtMoney(sc(r.rothConversion)))}</strong></td>
                     <td><span class="badge ${r.irmaaTier > 0 ? 'badge-amber' : 'badge-green'}">Tier ${r.irmaaTier}</span></td>

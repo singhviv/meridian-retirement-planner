@@ -1,8 +1,36 @@
 import { esc, fmtCompact, fmtMoney, displayFromNominal } from '../format.js';
 import { analyzeMedicareBridge, analyzeLtcOptions } from '../../engine/optimizers.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
+import { createHsaReceiptsDriveFolder } from '../../firebase.js';
 
 let healthCostScope = 'joint'; // 'joint' (both spouses / household) | 'per_adult'
+let driveFolderNotice = null; // { kind: 'ok'|'warn'|'err', text: string }
+
+function safeHttpUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+function getAdminOwnerOptions(store, plan, pName, sName) {
+  const set = new Set();
+  (store.authorizedUsers || []).forEach((u) => {
+    if (u?.role === 'admin' && u?.email) set.add(String(u.email).trim().toLowerCase());
+  });
+  if (store.user?.email) set.add(String(store.user.email).trim().toLowerCase());
+  const saved = String(plan?.accounts?.hsaReceiptFolderOwner || '').trim();
+  if (saved) set.add(saved);
+  if (!set.size) {
+    set.add(`${pName} (Admin)`);
+    if (plan?.household?.includeSpouse) set.add(`${sName} (Admin)`);
+  }
+  return [...set];
+}
 
 export function renderMedicareLtcView(root, store) {
   const plan = store.activePlan;
@@ -16,6 +44,52 @@ export function renderMedicareLtcView(root, store) {
   const scopeIsPerAdult = hasSpouse && healthCostScope === 'per_adult';
   const pName = hh.primary?.name || 'Primary';
   const sName = hh.spouse?.name || 'Spouse';
+
+  const adminOwners = getAdminOwnerOptions(store, plan, pName, sName);
+  const currentOwner = plan.accounts.hsaReceiptFolderOwner || store.user?.email?.toLowerCase() || adminOwners[0] || '';
+  const safeFolderUrl = safeHttpUrl(plan.accounts.hsaReceiptFolderUrl);
+
+  const acaRows = bridge.gapRows.filter((r) => (r.acaCoveredAdults || 0) > 0);
+  const cappedRows = acaRows.filter((r) => r.rothAudit?.acaRoom != null);
+  const zeroCapCount = cappedRows.filter((r) => r.rothAudit.acaRoom <= 0).length;
+  const posCapVals = cappedRows
+    .filter((r) => r.rothAudit.acaRoom > 0)
+    .map((r) => displayFromNominal(r.rothAudit.acaRoom, r.inflFactor, dm));
+  const guardOn = Boolean(plan.strategy.acaCliffGuard);
+
+  let guardSummaryHtml = '';
+  if (bridge.gapRows.length) {
+    if (guardOn) {
+      let detail = '';
+      if (cappedRows.length > 0 && zeroCapCount === cappedRows.length) {
+        detail = `Baseline income &amp; spending draws already meet or exceed 400% FPL in all ${cappedRows.length} ACA gap year(s), so Roth conversions are capped at <strong>$0/yr</strong>. <em>(Note: this guard caps voluntary Roth conversions only—not salaries, rental income, or living-expense withdrawals.)</em>`;
+      } else if (posCapVals.length > 0) {
+        const minCap = Math.min(...posCapVals);
+        const maxCap = Math.max(...posCapVals);
+        const rangeTxt = Math.round(minCap) === Math.round(maxCap)
+          ? fmtMoney(maxCap)
+          : `${fmtMoney(minCap)}–${fmtMoney(maxCap)}`;
+        detail = `Voluntary Roth conversions are capped under <code>400% FPL − ${esc(fmtMoney(Number(plan.strategy.acaBuffer) || 2000))}</code> (max allowed: <strong>${esc(rangeTxt)}/yr</strong> across ${posCapVals.length} ACA year(s)${zeroCapCount ? `; $0 in ${zeroCapCount} yr(s)` : ''}).`;
+      } else {
+        detail = `Your Roth policy/window schedules $0 conversions during these ACA gap years. When active, yearly max conversion caps appear in <strong>Roth Conv.</strong> below and <strong>ACA Room (&lt;65)</strong> on <strong>Roth &amp; Tax Map</strong>.`;
+      }
+      guardSummaryHtml = `
+        <div class="callout ${zeroCapCount === cappedRows.length && cappedRows.length > 0 ? '' : 'callout-green'}" style="margin:0 0 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div style="font-size:12.5px;line-height:1.45;flex:1;min-width:260px">
+            <strong>ACA Cliff Guard ON:</strong> ${detail}
+          </div>
+          <button type="button" class="btn btn-xs btn-secondary" id="btn-jump-roth-audit">View Caps on Roth &amp; Tax Map →</button>
+        </div>`;
+    } else {
+      guardSummaryHtml = `
+        <div class="callout" style="margin:0 0 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div style="font-size:12.5px;line-height:1.45;flex:1;min-width:260px">
+            <strong>ACA Cliff Guard OFF:</strong> Roth conversions run freely up to your selected bracket/IRMAA target without stopping under 400% FPL. Turn the toggle ON above to cap conversions under the cliff and inspect exact yearly limits in <strong>ACA Room (&lt;65)</strong>.
+          </div>
+          <button type="button" class="btn btn-xs btn-secondary" id="btn-jump-roth-audit">Inspect Roth &amp; Tax Map →</button>
+        </div>`;
+    }
+  }
 
   root.innerHTML = `
     <div class="view-header">
@@ -77,12 +151,13 @@ export function renderMedicareLtcView(root, store) {
                       </div>`
                     : ''
                 }
-                <label class="check-row" style="background:var(--accent-soft);padding:6px 12px;border-radius:9px;border:1px solid var(--accent-border)">
-                  <input type="checkbox" id="aca-cliff-guard-toggle" ${plan.strategy.acaCliffGuard ? 'checked' : ''} />
+                <label class="check-row" style="background:var(--accent-soft);padding:6px 12px;border-radius:9px;border:1px solid var(--accent-border)" title="Caps voluntary Roth conversions below 400% FPL (shown in Roth Conv. & Roth Tax Map → ACA Room)">
+                  <input type="checkbox" id="aca-cliff-guard-toggle" ${guardOn ? 'checked' : ''} />
                   <strong>Cap Pre-65 Roth Conversions Under 400% FPL</strong>
                 </label>
               </div>
             </div>
+            ${guardSummaryHtml}
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
@@ -91,6 +166,7 @@ export function renderMedicareLtcView(root, store) {
                     <th class="num">HH Size</th>
                     <th class="num">400% FPL Cliff</th>
                     <th class="num">True Final MAGI</th>
+                    <th class="num">Roth Conv.</th>
                     <th class="num">% of FPL</th>
                     <th>ACA Subsidy Status</th>
                     <th class="num">Est. Subsidy ${scopeIsPerAdult ? '(Per ACA Adult)' : '(Joint)'}</th>
@@ -118,6 +194,12 @@ export function renderMedicareLtcView(root, store) {
                       const oopPart = sc(r.baselineHealthBase != null ? r.baselineHealthBase : Math.max(0, (r.healthcareTotal || 0) - (r.acaPremium || 0) - (r.medicareBase || 0))) / totalDiv;
                       const totalShown = sc(r.healthcareTotal) / totalDiv;
                       const breakdownTip = `${scopeIsPerAdult ? `Per-adult avg (${adultsAlive} adults)` : `Joint household (${pName} ${r.age}${hasSpouse && r.spouseAge != null ? ` / ${sName} ${r.spouseAge}` : ''})`}: ACA ${fmtMoney(acaPart)} + Medicare ${fmtMoney(medPart)} + Out-of-Pocket ${fmtMoney(oopPart)}`;
+                      const acaRoom = r.rothAudit?.acaRoom;
+                      const capSub = guardOn && acaRoom != null
+                        ? acaRoom <= 0
+                          ? `<div style="font-size:10.5px;color:var(--red)">Cap: $0 (base ≥ cliff)</div>`
+                          : `<div class="muted-sm" style="font-size:10.5px">Cap ≤ ${esc(fmtCompact(sc(acaRoom)))}</div>`
+                        : '';
                       const tags = [
                         r.wdHsaShoebox > 0 ? `<span class="badge badge-purple" title="HSA Shoebox tax-free draw: ${esc(fmtMoney(sc(r.wdHsaShoebox)))}">HSA Shoebox</span>` : '',
                         r.wdHeloc > 0 ? `<span class="badge badge-blue" title="HELOC Bridge borrowed: ${esc(fmtMoney(sc(r.wdHeloc)))}">HELOC ${esc(fmtCompact(sc(r.wdHeloc)))}</span>` : '',
@@ -128,6 +210,7 @@ export function renderMedicareLtcView(root, store) {
                           <td class="num">${r.acaHouseholdSize || 2}</td>
                           <td class="num"><strong>${esc(fmtMoney(sc(r.acaFpl400 || 0)))}</strong></td>
                           <td class="num">${esc(fmtMoney(sc(r.magi)))}</td>
+                          <td class="num"><strong>${esc(fmtMoney(sc(r.rothConversion || 0)))}</strong>${capSub}</td>
                           <td class="num"><strong>${Math.round(r.acaFplPct)}%</strong></td>
                           <td><span class="badge ${r.acaOverCliff ? 'badge-amber' : 'badge-green'}">${r.acaOverCliff ? 'Over 400% Cliff' : 'Subsidy Eligible'}</span> ${tags}</td>
                           <td class="num">${esc(fmtMoney(sc(r.acaSubsidy) / acaDiv))}</td>
@@ -149,10 +232,40 @@ export function renderMedicareLtcView(root, store) {
                 <p class="muted-sm" style="margin:6px 0 8px">
                   Unreimbursed medical receipts paid out-of-pocket while working can be pulled from your HSA before age 65 with <strong>$0 tax, $0 penalty, and $0 ACA MAGI</strong>.
                 </p>
-                <div class="field" style="max-width:260px">
-                  <label for="med-hsa-shoebox">Saved Unreimbursed Receipts ($)</label>
-                  <input id="med-hsa-shoebox" type="number" min="0" step="1000" value="${Number(plan.accounts.hsaShoeboxReceipts) || 0}" />
+                <div class="form-grid-2" style="gap:10px;margin-bottom:8px">
+                  <div class="field">
+                    <label for="med-hsa-shoebox">Saved Unreimbursed Receipts ($)</label>
+                    <input id="med-hsa-shoebox" type="number" min="0" step="1000" value="${Number(plan.accounts.hsaShoeboxReceipts) || 0}" />
+                  </div>
+                  <div class="field">
+                    <label for="med-hsa-folder-owner">Drive Folder Admin Owner</label>
+                    <select id="med-hsa-folder-owner">
+                      ${adminOwners
+                        .map(
+                          (em) =>
+                            `<option value="${esc(em)}" ${currentOwner === em ? 'selected' : ''}>${esc(em)}</option>`
+                        )
+                        .join('')}
+                    </select>
+                  </div>
                 </div>
+                <div class="field" style="margin-bottom:8px">
+                  <label for="med-hsa-folder-url">Google Drive Receipts Folder URL</label>
+                  <input id="med-hsa-folder-url" type="url" placeholder="https://drive.google.com/drive/folders/..." value="${esc(plan.accounts.hsaReceiptFolderUrl || '')}" />
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-xs btn-primary" id="btn-create-hsa-drive-folder">+ Create Drive Folder</button>
+                  ${
+                    safeFolderUrl
+                      ? `<a class="btn btn-xs btn-secondary" href="${esc(safeFolderUrl)}" target="_blank" rel="noopener noreferrer">Open Receipts Folder ↗</a>`
+                      : `<a class="btn btn-xs btn-secondary" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener noreferrer">Open Google Drive ↗</a>`
+                  }
+                </div>
+                ${
+                  driveFolderNotice
+                    ? `<div class="muted-sm" style="margin-top:6px;color:${driveFolderNotice.kind === 'err' ? 'var(--red)' : driveFolderNotice.kind === 'ok' ? 'var(--green)' : 'var(--muted)'}">${esc(driveFolderNotice.text)}</div>`
+                    : `<div class="muted-sm" style="margin-top:6px">Link a Google Drive folder for receipt scans, or create one directly when signed in with Cloud Sync.</div>`
+                }
               </div>
 
               <div class="callout ${bridge.helocComparison?.worthConsidering ? 'callout-green' : ''}" style="margin:0">
@@ -228,6 +341,10 @@ export function renderMedicareLtcView(root, store) {
     });
   });
 
+  root.querySelector('#btn-jump-roth-audit')?.addEventListener('click', () => {
+    store.setActiveView('roth');
+  });
+
   root.querySelectorAll('[data-pick-bridge]').forEach((btn) => {
     btn.addEventListener('click', () => {
       store.mutateActivePlan((p) => { p.strategy.medicareBridge = btn.getAttribute('data-pick-bridge'); });
@@ -240,6 +357,57 @@ export function renderMedicareLtcView(root, store) {
 
   root.querySelector('#med-hsa-shoebox')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.accounts.hsaShoeboxReceipts = Math.max(0, parseFloat(e.target.value) || 0); });
+  });
+
+  root.querySelector('#med-hsa-folder-owner')?.addEventListener('change', (e) => {
+    const val = String(e.target.value || '').trim();
+    store.mutateActivePlan((p) => { p.accounts.hsaReceiptFolderOwner = val; });
+  });
+
+  root.querySelector('#med-hsa-folder-url')?.addEventListener('change', (e) => {
+    const val = String(e.target.value || '').trim();
+    driveFolderNotice = null;
+    store.mutateActivePlan((p) => { p.accounts.hsaReceiptFolderUrl = val; });
+  });
+
+  root.querySelector('#btn-create-hsa-drive-folder')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Connecting Drive…';
+    driveFolderNotice = null;
+    try {
+      const signedInEmail = String(store.user?.email || '').trim().toLowerCase();
+      const selectedOwner = String(root.querySelector('#med-hsa-folder-owner')?.value || '').trim();
+      const res = await createHsaReceiptsDriveFolder({
+        folderName: `Meridian HSA Receipts (${plan.name || 'Plan'})`,
+        shareWithEmails: adminOwners.filter((x) => x.includes('@')),
+      });
+      if (res?.fallbackOpenDrive) {
+        driveFolderNotice = { kind: 'warn', text: res.reason };
+        window.open('https://drive.google.com/drive/my-drive', '_blank', 'noopener,noreferrer');
+        renderMedicareLtcView(root, store);
+        return;
+      }
+      const sharedMsg = res.sharedWith?.length ? ` Shared as editor with ${res.sharedWith.join(', ')}.` : '';
+      const ownerDiffNote =
+        selectedOwner && signedInEmail && selectedOwner.includes('@') && selectedOwner.toLowerCase() !== signedInEmail
+          ? ` (Owned by ${res.ownerEmail}; sign in as ${selectedOwner} if you want that admin to own it.)`
+          : '';
+      driveFolderNotice = {
+        kind: 'ok',
+        text: `Folder created in ${res.ownerEmail}'s Drive.${sharedMsg}${ownerDiffNote}`,
+      };
+      store.mutateActivePlan((p) => {
+        p.accounts.hsaReceiptFolderUrl = res.folderUrl;
+        p.accounts.hsaReceiptFolderOwner = res.ownerEmail || selectedOwner;
+      });
+    } catch (err) {
+      driveFolderNotice = {
+        kind: 'err',
+        text: err?.message || 'Could not create Drive folder. You can create one manually in Drive and paste its URL.',
+      };
+      renderMedicareLtcView(root, store);
+    }
   });
 
   root.querySelector('#med-heloc-bridge')?.addEventListener('change', (e) => {

@@ -153,6 +153,8 @@ export function createDemoPlan() {
       cash: 145000,
       hsa: 82000,
       hsaShoeboxReceipts: 0, // unreimbursed medical receipts saved ("shoebox") for tax- & MAGI-free pre-65 HSA pulls
+      hsaReceiptFolderUrl: '', // optional Google Drive folder URL holding saved medical receipts
+      hsaReceiptFolderOwner: '', // admin/owner responsible for the Drive receipt folder
       owners: {
         preTax: 'Primary',
         roth: 'Joint',
