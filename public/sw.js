@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meridian-public-pwa-v5';
+const CACHE_NAME = 'meridian-public-pwa-v6';
 
 function scopeUrl(rel) {
   return new URL(rel, self.registration.scope).href;
@@ -7,13 +7,13 @@ function scopeUrl(rel) {
 self.addEventListener('install', (event) => {
   const coreAssets = [
     scopeUrl('./'),
-    scopeUrl('./manifest.json?v=2'),
-    scopeUrl('./favicon-64.png?v=2'),
-    scopeUrl('./favicon-32.png?v=2'),
-    scopeUrl('./favicon.ico?v=2'),
-    scopeUrl('./apple-touch-icon.png?v=2'),
-    scopeUrl('./icon-192.png?v=2'),
-    scopeUrl('./icon-512.png?v=2'),
+    scopeUrl('./manifest.json?v=3'),
+    scopeUrl('./favicon-64.png?v=3'),
+    scopeUrl('./favicon-32.png?v=3'),
+    scopeUrl('./favicon.ico?v=3'),
+    scopeUrl('./apple-touch-icon.png?v=3'),
+    scopeUrl('./icon-192.png?v=3'),
+    scopeUrl('./icon-512.png?v=3'),
     scopeUrl('./tax-rules/index.json'),
   ];
   event.waitUntil(
