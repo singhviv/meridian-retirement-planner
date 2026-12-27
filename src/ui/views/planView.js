@@ -224,15 +224,17 @@ function renderIncomeTab(plan) {
           ? `
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Property</th><th>Gross Monthly Rent ($)</th><th>Annual OpEx ($)</th><th>Annual Mortgage P&amp;I ($)</th><th class="num">Net Cash Flow Now</th><th class="num">Post-Payoff Net</th></tr></thead>
+              <thead><tr><th>Property</th><th>Gross Monthly Rent ($)</th><th>Rent Growth (%/yr)</th><th>Annual OpEx ($)</th><th>Annual Mortgage P&amp;I ($)</th><th class="num">Net Cash Flow Now</th><th class="num">Post-Payoff Net</th></tr></thead>
               <tbody>
                 ${rentals
                   .map((r, idx) => {
                     const cf = getRentalNetCashFlow(r, BASE_YEAR);
+                    const rentGrowthPct = ((r.rentGrowthRate != null && Number.isFinite(Number(r.rentGrowthRate)) ? Number(r.rentGrowthRate) : 0) * 100).toFixed(1);
                     return `
                       <tr>
                         <td><strong>${esc(r.name)}</strong></td>
                         <td><input class="input-inline" type="number" min="0" step="50" data-rent-sync="${idx}" data-field="grossMonthlyRent" value="${r.grossMonthlyRent}" /></td>
+                        <td><input class="input-inline" style="width:76px" type="number" min="-5" max="15" step="0.5" data-rent-sync-pct="${idx}" data-field="rentGrowthRate" value="${rentGrowthPct}" title="Annual gross rent growth % (0 = flat nominal rent)" /></td>
                         <td><input class="input-inline" type="number" min="0" step="200" data-rent-opex="${idx}" value="${Math.round(cf.opex)}" /></td>
                         <td><input class="input-inline" type="number" min="0" step="200" data-rent-mortpi="${idx}" value="${Math.round(Number(r.expenseBreakdown?.mortgagePI) || 0)}" /></td>
                         <td class="num"><strong style="color:${cf.netNow >= 0 ? 'var(--accent)' : 'var(--red)'}">${esc(fmtMoney(cf.netNow))}/yr</strong></td>
@@ -804,12 +806,13 @@ function renderRealEstateTab(plan) {
                 const eq = Math.max(0, (Number(r.marketValue) || 0) - (Number(r.mortgageBalance) || 0));
                 const capRate = r.marketValue > 0 ? ((cf.grossAnnual - cf.opex) / r.marketValue) * 100 : 0;
                 const mgmtPct = cf.grossAnnual > 0 ? ((Number(r.expenseBreakdown?.management) || 0) / cf.grossAnnual) * 100 : 0;
+                const rentGrowthPct = ((r.rentGrowthRate != null && Number.isFinite(Number(r.rentGrowthRate)) ? Number(r.rentGrowthRate) : 0) * 100).toFixed(1);
                 return `
                   <div class="card" style="background:var(--surface-soft);margin-bottom:14px">
                     <div class="card-header">
                       <div>
                         <h3 class="card-title">${esc(r.name)}</h3>
-                        <p class="card-subtitle">Equity: <strong>${esc(fmtMoney(eq))}</strong> · Cap Rate: <strong>${capRate.toFixed(1)}%</strong> · Gross Rent: <strong>${esc(fmtMoney(cf.grossAnnual))}/yr</strong></p>
+                        <p class="card-subtitle">Equity: <strong>${esc(fmtMoney(eq))}</strong> · Cap Rate: <strong>${capRate.toFixed(1)}%</strong> · Gross Rent: <strong>${esc(fmtMoney(cf.grossAnnual))}/yr</strong> (${rentGrowthPct}%/yr growth)</p>
                       </div>
                       <div class="btn-row">
                         <a class="btn btn-xs btn-secondary" href="${esc(buildZillowUrl(r.address, r.zillowUrl))}" target="_blank" rel="noopener noreferrer">Zillow Zestimate ↗</a>
@@ -825,12 +828,12 @@ function renderRealEstateTab(plan) {
                       <div class="field"><label>Market Value ($)</label><input type="number" step="5000" data-rent-num="${idx}" data-field="marketValue" value="${r.marketValue}" /></div>
                       <div class="field"><label>Purchase Year</label><input type="number" data-rent-num="${idx}" data-field="yearPurchased" value="${r.yearPurchased}" /></div>
                       <div class="field"><label>Purchase Price / Basis ($)</label><input type="number" step="5000" data-rent-num="${idx}" data-field="purchasePrice" value="${r.purchasePrice}" /></div>
-                      <div class="field"><label>Optional Sell Age (0=Keep)</label><input type="number" min="0" max="100" data-rent-num="${idx}" data-field="sellAge" value="${r.sellAge || 0}" /></div>
-
                       <div class="field"><label>Mortgage Balance ($)</label><input type="number" step="5000" data-rent-num="${idx}" data-field="mortgageBalance" value="${r.mortgageBalance}" /></div>
+
                       <div class="field"><label>Mortgage Rate (%)</label><input type="number" step="0.125" data-rent-num="${idx}" data-field="mortgageRate" value="${r.mortgageRate}" /></div>
                       <div class="field"><label>Mortgage Payoff Year</label><input type="number" min="2026" max="2065" data-rent-num="${idx}" data-field="mortgagePayoffYear" value="${r.mortgagePayoffYear}" /></div>
                       <div class="field"><label>Gross Monthly Rent ($)</label><input type="number" step="50" data-rent-num="${idx}" data-field="grossMonthlyRent" value="${r.grossMonthlyRent}" /></div>
+                      <div class="field"><label>Annual Rent Growth (%)</label><input type="number" min="-5" max="15" step="0.5" data-rent-pct="${idx}" data-field="rentGrowthRate" value="${rentGrowthPct}" /><span class="field-hint">0% = flat nominal rent</span></div>
                     </div>
 
                     <div class="sub-section">
@@ -842,7 +845,8 @@ function renderRealEstateTab(plan) {
                         <div class="field"><label>Repairs &amp; CapEx / Yr ($)</label><input type="number" step="200" data-rent-exp="${idx}" data-field="repairs" value="${r.expenseBreakdown.repairs}" /></div>
                         <div class="field"><label>Property Mgmt / Yr ($)</label><input type="number" step="100" data-rent-exp="${idx}" data-field="management" value="${r.expenseBreakdown.management}" /><span class="field-hint">${mgmtPct.toFixed(1)}% of gross rent</span></div>
                         <div class="field"><label>Utilities &amp; Other / Yr ($)</label><input type="number" step="100" data-rent-exp="${idx}" data-field="utilities" value="${r.expenseBreakdown.utilities}" /></div>
-                        <div class="field"><label>Direct Zillow URL (Optional)</label><input placeholder="https://zillow.com/..." data-rent="${idx}" data-field="zillowUrl" value="${esc(r.zillowUrl || '')}" /></div>
+                        <div class="field"><label>Optional Sell Age (0=Keep)</label><input type="number" min="0" max="100" data-rent-num="${idx}" data-field="sellAge" value="${r.sellAge || 0}" /></div>
+                        <div class="field" style="grid-column:span 4"><label>Direct Zillow URL (Optional)</label><input placeholder="https://zillow.com/..." data-rent="${idx}" data-field="zillowUrl" value="${esc(r.zillowUrl || '')}" /></div>
                       </div>
                     </div>
 
@@ -850,6 +854,7 @@ function renderRealEstateTab(plan) {
                       <strong>Net Rental Cash Flow:</strong>
                       Gross ${esc(fmtMoney(cf.grossAnnual))} − OpEx ${esc(fmtMoney(cf.opex))} − Mortgage P&amp;I ${esc(fmtMoney(cf.mortgagePI))} =
                       <strong>${esc(fmtMoney(cf.netNow))}/yr now</strong> → <strong>${esc(fmtMoney(cf.netPostPayoff))}/yr after ${r.mortgagePayoffYear} payoff</strong>
+                      <span class="muted-sm">(Rent growth: ${rentGrowthPct}%/yr · OpEx scales with CPI · Mortgage P&amp;I fixed nominal)</span>
                     </div>
                   </div>`;
               })
@@ -968,6 +973,16 @@ function bindPlanTabEvents(root, store, activeTab) {
       const field = el.getAttribute('data-field');
       bindLive(el, (p, target) => {
         if (p.realEstate.rentals[idx]) p.realEstate.rentals[idx][field] = parseFloat(target.value) || 0;
+      });
+    });
+    root.querySelectorAll('[data-rent-sync-pct]').forEach((el) => {
+      const idx = parseInt(el.getAttribute('data-rent-sync-pct'), 10);
+      const field = el.getAttribute('data-field');
+      bindLive(el, (p, target) => {
+        if (p.realEstate.rentals[idx]) {
+          const pct = Math.max(-5, Math.min(15, parseFloat(target.value) || 0));
+          p.realEstate.rentals[idx][field] = pct / 100;
+        }
       });
     });
     root.querySelectorAll('[data-rent-opex]').forEach((el) => {
@@ -1236,7 +1251,7 @@ function bindPlanTabEvents(root, store, activeTab) {
           mortgageRate: 5.5,
           mortgagePayoffYear: 2052,
           grossMonthlyRent: 2900,
-          rentGrowthRate: 0.03,
+          rentGrowthRate: 0,
           sellAge: 0,
           expenseBreakdown: {
             mortgagePI: 19200,
@@ -1262,6 +1277,16 @@ function bindPlanTabEvents(root, store, activeTab) {
       const field = el.getAttribute('data-field');
       bindLive(el, (p, target) => {
         if (p.realEstate.rentals[idx]) p.realEstate.rentals[idx][field] = parseFloat(target.value) || 0;
+      });
+    });
+    root.querySelectorAll('[data-rent-pct]').forEach((el) => {
+      const idx = parseInt(el.getAttribute('data-rent-pct'), 10);
+      const field = el.getAttribute('data-field');
+      bindLive(el, (p, target) => {
+        if (p.realEstate.rentals[idx]) {
+          const pct = Math.max(-5, Math.min(15, parseFloat(target.value) || 0));
+          p.realEstate.rentals[idx][field] = pct / 100;
+        }
       });
     });
     root.querySelectorAll('[data-rent-exp]').forEach((el) => {

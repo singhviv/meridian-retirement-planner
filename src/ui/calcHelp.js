@@ -541,7 +541,7 @@ const CALC_CATALOG = {
     source: 'simulation.js L486–530',
     how: 'For each unsold rental: Net Cash Flow = grossRent×(1+rentGrowth)^i − opEx×inflFactor − fixedMortgagePI (drops to $0 after payoff year). Net Taxable Income = max(0, grossRent − opEx − interestPaid − annualDepreciation), where annualDepreciation = 78%×purchasePrice ÷ 27.5 yrs (stops at 27.5 yrs held). Taxable rental profit enters ordinary income and NIIT (3.8%).',
     why: '27.5-year residential depreciation shields early rental cash flow from taxes, but once depreciated out—or sold with 25% §1250 recapture—taxable income rises sharply.',
-    assumptions: 'Assumes 78% building-to-total purchase basis (22% non-depreciable land). Passive rental losses floor at $0 (excess passive losses are not carried forward or deducted against W-2 wages).',
+    assumptions: 'Annual Rent Growth defaults to 0% (flat nominal rent) and is editable per property in Tab 2 & Tab 5, while operating expenses scale with CPI and fixed mortgage P&I remains nominal. Assumes 78% building basis (22% land) and $0 floor on passive rental losses.',
   },
   'plan-passive-income': {
     title: 'Other Income Stream Indexing & Tax Types',

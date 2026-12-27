@@ -550,7 +550,10 @@ export function runProjection(plan, options = {}) {
     for (const r of rentalsState) {
       if (r.sold) continue;
       if (i > 0) {
-        r.curVal *= 1 + (Number(r.appreciationRate) || 0.03);
+        const appr = r.appreciationRate != null && Number.isFinite(Number(r.appreciationRate))
+          ? Number(r.appreciationRate)
+          : 0.03;
+        r.curVal *= 1 + appr;
       }
       const annualDepr = (Number(r.purchasePrice) || 0) * 0.78 / 27.5;
       const yrsHeld = Math.max(0, year - (Number(r.yearPurchased) || year));
@@ -571,7 +574,11 @@ export function runProjection(plan, options = {}) {
         continue;
       }
 
-      const grossRent = (Number(r.grossMonthlyRent) || 0) * 12 * Math.pow(1 + (Number(r.rentGrowthRate) || 0.03), i);
+      const rentGrowth =
+        r.rentGrowthRate != null && Number.isFinite(Number(r.rentGrowthRate))
+          ? Number(r.rentGrowthRate)
+          : 0;
+      const grossRent = (Number(r.grossMonthlyRent) || 0) * 12 * Math.pow(1 + rentGrowth, i);
       const opex = getOperatingExpenseTotal(r.expenseBreakdown) * inflFactor;
       const hasMort = r.curMort > 0 && year <= (Number(r.mortgagePayoffYear) || 0);
       const mortPI = hasMort ? (Number(r.expenseBreakdown?.mortgagePI) || 0) : 0;

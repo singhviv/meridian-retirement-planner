@@ -647,4 +647,29 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.ok(brHeloc.helocComparison.gapHealthSavedReal > 0, 'HELOC preserves ACA subsidies');
 }
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (21/21 suites)');
+// 22. Explicit 0% rental rentGrowthRate preservation (no falsy 3% fallback)
+{
+  const pRent0 = createDemoPlan();
+  assert.equal(pRent0.realEstate.rentals[0].rentGrowthRate, 0, 'Demo rental defaults to 0% rent growth');
+  pRent0.realEstate.rentals = [
+    {
+      ...pRent0.realEstate.rentals[0],
+      grossMonthlyRent: 3000,
+      rentGrowthRate: 0,
+      mortgageBalance: 0,
+      expenseBreakdown: { mortgagePI: 0, propertyTax: 0, insurance: 0, hoa: 0, repairs: 0, management: 0, utilities: 0 },
+    },
+  ];
+  const migrated = migratePlanSchema(pRent0);
+  assert.equal(migrated.realEstate.rentals[0].rentGrowthRate, 0, 'migratePlanSchema preserves 0% rentGrowthRate');
+  const res0 = runProjection(migrated);
+  assert.equal(Math.round(res0.rows[0].netRentalCashFlow), 36000, 'Year 0 nominal rent = $36k');
+  assert.equal(Math.round(res0.rows[5].netRentalCashFlow), 36000, 'Year 5 nominal rent stays $36k at 0% growth');
+
+  const pRent3 = createDemoPlan();
+  pRent3.realEstate.rentals = [{ ...migrated.realEstate.rentals[0], rentGrowthRate: 0.03 }];
+  const res3 = runProjection(pRent3);
+  assert.equal(Math.round(res3.rows[5].netRentalCashFlow), Math.round(36000 * Math.pow(1.03, 5)), '3% rentGrowthRate compounds when explicitly set');
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (22/22 suites)');

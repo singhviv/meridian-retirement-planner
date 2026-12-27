@@ -234,7 +234,7 @@ export function createDemoPlan() {
           mortgageRate: 4.125,
           mortgagePayoffYear: 2039,
           grossMonthlyRent: 3450,
-          rentGrowthRate: 0.03,
+          rentGrowthRate: 0,
           sellAge: 0,
           expenseBreakdown: {
             mortgagePI: 16200,
@@ -552,12 +552,18 @@ export function migratePlanSchema(raw) {
           yearPurchased: Number(r.yearPurchased) || 2020,
           purchasePrice: Number(r.purchasePrice) || Number(r.marketValue) || 350000,
           marketValue: Number(r.marketValue) || 400000,
-          appreciationRate: Number(r.appreciationRate) || 0.03,
+          appreciationRate:
+            r.appreciationRate != null && Number.isFinite(Number(r.appreciationRate))
+              ? Number(r.appreciationRate)
+              : 0.03,
           mortgageBalance: Number(r.mortgageBalance) || 0,
           mortgageRate: Number(r.mortgageRate) || 4.5,
           mortgagePayoffYear: Number(r.mortgagePayoffYear) || 2040,
           grossMonthlyRent: Number(r.grossMonthlyRent) || 0,
-          rentGrowthRate: Number(r.rentGrowthRate) || 0.03,
+          rentGrowthRate:
+            r.rentGrowthRate != null && Number.isFinite(Number(r.rentGrowthRate))
+              ? Number(r.rentGrowthRate)
+              : 0,
           sellAge: Number(r.sellAge) || 0,
           expenseBreakdown: {
             mortgagePI: Number(r.expenseBreakdown?.mortgagePI) || 0,
