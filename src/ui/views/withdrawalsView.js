@@ -352,13 +352,46 @@ export function renderWithdrawalsView(root, store) {
         Survivor Monthly Protection: <strong>${esc(fmtMoney(ssMap.best.survivorMonthly))}/mo</strong> · Break-even vs. 62: Age ${ssMap.best.breakEvenAge}.
       </div>
 
+      ${(() => {
+        const pLabel = hh.primary?.name || 'Primary';
+        const sLabel = hh.spouse?.name || 'Spouse';
+        const curP = Number(hh.primary.ssClaimAge);
+        const curS = Number(hh.spouse?.ssClaimAge || 67);
+        return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0 8px;font-size:12px;color:var(--muted)">
+        ${
+          ssMap.hasSpouse
+            ? `<div><strong>How to read:</strong> <span style="color:var(--text)">Rows (↓) = ${esc(pLabel)}’s claim age</span> · <span style="color:var(--text)">Columns (→) = ${esc(sLabel)}’s claim age</span></div>`
+            : `<div><strong>How to read:</strong> <span style="color:var(--text)">Columns (→) = ${esc(pLabel)}’s claim age</span></div>`
+        }
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+          <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:12px;height:12px;border-radius:3px;border:2px solid var(--text);display:inline-block"></span> Current (${esc(pLabel)} @ ${curP}${ssMap.hasSpouse ? ` · ${esc(sLabel)} @ ${curS}` : ''})</span>
+          <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:12px;height:12px;border-radius:3px;box-shadow:inset 0 0 0 2px var(--accent);display:inline-block"></span> Highest Payout (${esc(pLabel)} @ ${ssMap.best.pClaimAge}${ssMap.hasSpouse ? ` · ${esc(sLabel)} @ ${ssMap.best.sClaimAge}` : ''})</span>
+        </div>
+      </div>
+
       <div class="table-wrap">
         <table class="heatmap-table">
           <thead>
-            <tr>
-              <th>${ssMap.hasSpouse ? `${esc(hh.primary.name)} \\ ${esc(hh.spouse.name)}` : esc(hh.primary.name)}</th>
-              ${ssMap.ages.map((a) => `<th>Age ${a}</th>`).join('')}
-            </tr>
+            ${
+              ssMap.hasSpouse
+                ? `<tr>
+                    <th rowspan="2" style="vertical-align:middle;white-space:nowrap;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)">
+                      <div style="font-size:10.5px;color:var(--muted)">${esc(sLabel)} (Cols) →</div>
+                      <div style="font-size:11px;color:var(--text);font-weight:700;margin-top:2px">↓ ${esc(pLabel)} (Rows)</div>
+                    </th>
+                    <th colspan="${ssMap.ages.length}" style="color:var(--text);font-weight:700;font-size:12px;padding:5px 4px;border-bottom:1px solid var(--border);background:var(--surface-soft);border-radius:6px 6px 0 0">
+                      ${esc(sLabel)}’s Claiming Age →
+                    </th>
+                  </tr>
+                  <tr>
+                    ${ssMap.ages.map((a) => `<th>Age ${a}</th>`).join('')}
+                  </tr>`
+                : `<tr>
+                    <th>${esc(pLabel)} Claim Age →</th>
+                    ${ssMap.ages.map((a) => `<th>Age ${a}</th>`).join('')}
+                  </tr>`
+            }
           </thead>
           <tbody>
             ${
@@ -367,12 +400,13 @@ export function renderWithdrawalsView(root, store) {
                     .map(
                       (row, ri) => `
                     <tr>
-                      <th>Age ${ssMap.ages[ri]}</th>
+                      <th style="white-space:nowrap;text-align:left;padding:4px 8px;color:var(--text)">${esc(pLabel)} · ${ssMap.ages[ri]}</th>
                       ${row
                         .map((cell) => {
-                          const isCur = cell.pClaimAge === Number(hh.primary.ssClaimAge) && cell.sClaimAge === Number(hh.spouse.ssClaimAge);
+                          const isCur = cell.pClaimAge === curP && cell.sClaimAge === curS;
                           const isBest = cell.pClaimAge === ssMap.best.pClaimAge && cell.sClaimAge === ssMap.best.sClaimAge;
-                          return `<td class="heatmap-cell ${isCur ? 'selected' : ''} ${isBest ? 'optimal' : ''}" style="${heatColor(cell.cumulativeReal)}" data-ss-p="${cell.pClaimAge}" data-ss-s="${cell.sClaimAge}" title="Survivor: ${fmtMoney(cell.survivorMonthly)}/mo · Break-even: Age ${cell.breakEvenAge}">${esc(fmtCompact(cell.cumulativeReal))}</td>`;
+                          const tip = `${pLabel} @ Age ${cell.pClaimAge} (${fmtMoney(cell.pMonthly)}/mo) + ${sLabel} @ Age ${cell.sClaimAge} (${fmtMoney(cell.sMonthly)}/mo) → ${fmtCompact(cell.cumulativeReal)} · Survivor: ${fmtMoney(cell.survivorMonthly)}/mo · Break-even: Age ${cell.breakEvenAge}`;
+                          return `<td class="heatmap-cell ${isCur ? 'selected' : ''} ${isBest ? 'optimal' : ''}" style="${heatColor(cell.cumulativeReal)}" data-ss-p="${cell.pClaimAge}" data-ss-s="${cell.sClaimAge}" title="${esc(tip)}">${esc(fmtCompact(cell.cumulativeReal))}</td>`;
                         })
                         .join('')}
                     </tr>`
@@ -382,16 +416,18 @@ export function renderWithdrawalsView(root, store) {
                     <th>Payout</th>
                     ${ssMap.grid[0]
                       .map((cell) => {
-                        const isCur = cell.pClaimAge === Number(hh.primary.ssClaimAge);
+                        const isCur = cell.pClaimAge === curP;
                         const isBest = cell.pClaimAge === ssMap.best.pClaimAge;
-                        return `<td class="heatmap-cell ${isCur ? 'selected' : ''} ${isBest ? 'optimal' : ''}" style="${heatColor(cell.cumulativeReal)}" data-ss-p="${cell.pClaimAge}" data-ss-s="67">${esc(fmtCompact(cell.cumulativeReal))}</td>`;
+                        const tip = `${pLabel} @ Age ${cell.pClaimAge} (${fmtMoney(cell.pMonthly)}/mo) → ${fmtCompact(cell.cumulativeReal)} · Break-even: Age ${cell.breakEvenAge}`;
+                        return `<td class="heatmap-cell ${isCur ? 'selected' : ''} ${isBest ? 'optimal' : ''}" style="${heatColor(cell.cumulativeReal)}" data-ss-p="${cell.pClaimAge}" data-ss-s="67" title="${esc(tip)}">${esc(fmtCompact(cell.cumulativeReal))}</td>`;
                       })
                       .join('')}
                   </tr>`
             }
           </tbody>
         </table>
-      </div>
+      </div>`;
+      })()}
     </div>
   `;
 

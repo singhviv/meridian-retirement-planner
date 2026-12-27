@@ -731,7 +731,7 @@ const HELP_CATALOG = {
     title: '9×9 Social Security Claiming Heatmap',
     category: 'Social Security',
     tldr: 'Evaluates all 81 claiming-age combinations (62–70 × 62–70) for cumulative real payout and survivor income.',
-    meaning: 'Click any cell to apply that pair instantly, or click Apply Optimal SS Ages for the highest lifetime real total.',
+    meaning: 'Rows show Primary’s claiming age and columns show Spouse’s claiming age. Current ages have a solid outline; the highest-payout pair has a green outline. Click any cell to test.',
     rules: 'Models early reductions, +8%/yr delayed credits, 50% spousal top-up, and 100% surviving-spouse benefit retention (with CPI COLA).',
     basis: 'buildSocialSecurityHeatmap() · socialSecurity.js',
     demoKey: 'withdrawals',
