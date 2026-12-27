@@ -230,3 +230,65 @@ export async function createHsaReceiptsDriveFolder({
   };
 }
 
+export async function createExecutionBlueprintGoogleDoc({
+  title = 'Meridian Retirement Execution Blueprint',
+  htmlContent = '',
+} = {}) {
+  const user = isCloudConfigured ? auth?.currentUser : null;
+  if (!user) {
+    return {
+      fallbackLocalExport: true,
+      reason: 'In Demo / Local mode, the formatted Blueprint is copied to your clipboard — press Paste (Cmd+V / Ctrl+V) inside the new Google Doc, or download .md / .html.',
+    };
+  }
+
+  const provider = new GoogleAuthProvider();
+  provider.addScope('https://www.googleapis.com/auth/drive.file');
+  const params = { prompt: 'consent' };
+  if (user.email) params.login_hint = user.email;
+  provider.setCustomParameters(params);
+
+  const result = await reauthenticateWithPopup(user, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const accessToken = credential?.accessToken;
+  if (!accessToken) {
+    throw new Error('Google Drive access token was not granted. Please retry or download/copy the Blueprint.');
+  }
+
+  const boundary = `meridian_bp_${Date.now()}`;
+  const metadata = JSON.stringify({
+    name: String(title || 'Meridian Retirement Execution Blueprint').trim(),
+    mimeType: 'application/vnd.google-apps.document',
+  });
+  const multipartBody =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${metadata}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: text/html; charset=UTF-8\r\n\r\n` +
+    `${htmlContent}\r\n` +
+    `--${boundary}--`;
+
+  const resp = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body: multipartBody,
+    }
+  );
+  const created = await resp.json().catch(() => ({}));
+  if (!resp.ok || !created?.id) {
+    throw new Error(created?.error?.message || `Google Drive API HTTP ${resp.status}`);
+  }
+  return {
+    docId: created.id,
+    docName: created.name || title,
+    docUrl: created.webViewLink || `https://docs.google.com/document/d/${created.id}/edit`,
+  };
+}
+
+

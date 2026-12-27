@@ -21,6 +21,12 @@ import { parseNaturalLanguageScenario } from '../src/engine/nlScenarioParser.js'
 import { searchOverviewAssistant } from '../src/engine/assistantGuide.js';
 import { runStressSuite, buildStressActionItems, STRESS_PRESETS } from '../src/engine/stressLab.js';
 import { validatePlan } from '../src/engine/insights.js';
+import {
+  buildExecutionBlueprint,
+  renderBlueprintHtml,
+  buildBlueprintDocumentHtml,
+  buildBlueprintMarkdown,
+} from '../src/engine/executionBlueprint.js';
 
 const plan = createDemoPlan();
 
@@ -672,4 +678,57 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.equal(Math.round(res3.rows[5].netRentalCashFlow), Math.round(36000 * Math.pow(1.03, 5)), '3% rentGrowthRate compounds when explicitly set');
 }
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (22/22 suites)');
+// =====================================================================
+// 23. Execution Blueprint Engine (Hold vs Sell, Tax Funding & Exporters)
+// =====================================================================
+{
+  const p = createDemoPlan();
+  p.strategy.rothPolicy = 'bracket_22';
+  p.strategy.rothTaxSource = 'brokerage';
+  p.strategy.spendingPolicy = 'risk_based_guardrails';
+  p.realEstate.rentals = [
+    {
+      name: 'Austin <Rental> #1',
+      address: '100 Congress Ave',
+      marketValue: 550000,
+      purchasePrice: 380000,
+      yearPurchased: 2018,
+      mortgageBalance: 180000,
+      mortgagePayoffYear: 2034,
+      grossMonthlyRent: 3200,
+      rentGrowthRate: 0,
+      sellAge: 0,
+      expenseBreakdown: { mortgagePI: 1200, propertyTax: 550, insurance: 180, hoa: 50, repairs: 150, management: 0, utilities: 0 },
+    },
+  ];
+
+  const base = runProjection(p);
+  const bp = buildExecutionBlueprint(p, { base, successRate: 94, medianEndingReal: base.summary.endingPortfolioReal }, {
+    dollarMode: 'today',
+    scenarioName: 'Test <Blueprint> & Strategy',
+  });
+
+  assert.equal(bp.kpis.mcSuccessRate, 94, 'Blueprint captures MC success rate');
+  assert.ok(bp.portfolio.eqDeltaDol !== undefined && bp.portfolio.assetLoc, 'Blueprint computes rebalancing deltas & asset location');
+  assert.ok(bp.roth.schedule.length > 0, 'Blueprint produces year-by-year Roth conversion schedule');
+  assert.ok(bp.roth.schedule[0].quarterlyEst > 0 && bp.roth.schedule[0].sourceHint.length > 0, 'Blueprint computes quarterly Form 1040-ES & funding source');
+  assert.ok(bp.roth.funding && Array.isArray(bp.roth.funding.strategies), 'Blueprint includes Roth tax-funding waterfall');
+  assert.equal(bp.realEstate.rentals.length, 1, 'Blueprint analyzes rental properties');
+  assert.ok(bp.realEstate.rentals[0].candidates.length >= 2, 'Rental Hold vs Sell compares Hold and Sell scenarios');
+  assert.ok(bp.realEstate.rentals[0].recommendation.length > 20, 'Rental recommendation is populated');
+  assert.ok(bp.withdrawals.guardrails, 'Blueprint includes Risk-Based Guardrails when active');
+  assert.ok(Array.isArray(bp.milestones) && bp.milestones.length > 0, 'Blueprint includes upcoming milestones');
+
+  const modalHtml = renderBlueprintHtml(bp);
+  assert.ok(modalHtml.includes('Austin &lt;Rental&gt; #1'), 'renderBlueprintHtml escapes rental name');
+  assert.ok(!modalHtml.includes('<script>'), 'renderBlueprintHtml has no unescaped script tags');
+  assert.ok(modalHtml.includes('Portfolio Rebalancing') && modalHtml.includes('Hold vs. Sell'), 'renderBlueprintHtml includes core sections');
+
+  const docHtml = buildBlueprintDocumentHtml(bp);
+  assert.ok(docHtml.includes('<!DOCTYPE html>') && docHtml.includes('Test &lt;Blueprint&gt; &amp; Strategy'), 'buildBlueprintDocumentHtml produces complete escaped standalone HTML');
+
+  const md = buildBlueprintMarkdown(bp);
+  assert.ok(md.includes('Meridian Retirement Execution Blueprint') && md.includes('## 2. Roth Conversion'), 'buildBlueprintMarkdown generates structured Markdown');
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (23/23 suites)');

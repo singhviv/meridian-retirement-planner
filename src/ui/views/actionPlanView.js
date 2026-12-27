@@ -36,6 +36,7 @@ export function renderActionPlanView(root, store) {
         <p class="view-subtitle">Concrete, dated steps for ${ap?.year ?? ''} drawn from your plan — plus input checks, version history and a printable report.</p>
       </div>
       <div class="btn-row">
+        <button type="button" class="btn btn-primary" id="btn-open-blueprint">📋 Execution Blueprint (PDF / Google Doc)</button>
         <button type="button" class="btn btn-secondary" id="btn-print-report">🖨 Print / Save as PDF</button>
         <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" data-demo-key="${esc(demo.key)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
       </div>
@@ -116,6 +117,9 @@ export function renderActionPlanView(root, store) {
     </div>
   `;
 
+  root.querySelector('#btn-open-blueprint')?.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('meridian:open-blueprint'));
+  });
   root.querySelector('#btn-print-report')?.addEventListener('click', () => {
     // The global print stylesheet targets the Snapshot modal; this flag prints the Action Plan page instead.
     document.body.classList.add('print-view');

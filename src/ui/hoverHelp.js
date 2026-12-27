@@ -406,6 +406,15 @@ const HELP_CATALOG = {
     basis: 'renderSnapshotBody() · snapshotView.js',
     demoKey: 'overview',
   },
+  'topbar-blueprint': {
+    title: 'Step-by-Step Retirement Execution Blueprint (Action Plan)',
+    category: 'Executable Plan',
+    tldr: 'Generates a full multi-section Action Plan (PDF, Google Doc, Markdown, or HTML) tailored to your live knobs and holdings.',
+    meaning: 'Synthesizes portfolio rebalancing & Asset Location trades, exact Roth conversion tax-cash funding steps, rental Hold vs. Sell analysis, withdrawal guardrails, and dated milestones.',
+    rules: 'Click after finalizing your scenarios & knobs to get a concrete blueprint you can print to PDF or save straight to Google Docs.',
+    basis: 'buildExecutionBlueprint() · executionBlueprint.js',
+    demoKey: 'action',
+  },
   'topbar-theme': {
     title: 'Light & Dark Theme Toggle',
     category: 'Workspace',

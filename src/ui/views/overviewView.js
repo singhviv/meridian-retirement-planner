@@ -81,6 +81,7 @@ export function renderOverviewView(root, store) {
       <div class="btn-row">
         <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
         <button type="button" class="btn btn-secondary" id="ov-open-snapshot">Executive Snapshot</button>
+        <button type="button" class="btn btn-secondary" id="ov-open-blueprint">📋 Action Plan</button>
         <button type="button" class="btn btn-primary" id="ov-go-plan">Edit Plan Inputs</button>
       </div>
     </div>
@@ -447,6 +448,9 @@ export function renderOverviewView(root, store) {
   });
   root.querySelector('#ov-open-snapshot')?.addEventListener('click', () => {
     document.getElementById('btn-snapshot')?.click();
+  });
+  root.querySelector('#ov-open-blueprint')?.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('meridian:open-blueprint'));
   });
 
   const ovForm = root.querySelector('#ov-assistant-form');

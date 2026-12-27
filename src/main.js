@@ -9,6 +9,7 @@ import {
   signInWithGoogle,
   signOutUser,
   subscribeAuth,
+  createExecutionBlueprintGoogleDoc,
 } from './firebase.js';
 import { MeridianStore } from './ui/state.js';
 import { initHoverHelp } from './ui/hoverHelp.js';
@@ -17,6 +18,12 @@ import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor } from './ui/choice
 import { esc, downloadTextFile } from './ui/format.js';
 import { computeMilestones } from './engine/milestones.js';
 import { searchOverviewAssistant } from './engine/assistantGuide.js';
+import {
+  buildExecutionBlueprint,
+  renderBlueprintHtml,
+  buildBlueprintDocumentHtml,
+  buildBlueprintMarkdown,
+} from './engine/executionBlueprint.js';
 import { hydrateCachedTaxPacks, fetchRuntimeTaxPacks } from './data/taxPackLoader.js';
 import { createDemoPlan, CURRENT_SCHEMA_VERSION } from './data/defaults.js';
 import { PAGE_DEMO_LIST, GOAL_DEMO_LIST, ALL_DEMOS, getDemoVideoByKey, getDemoVideoForView } from './data/demoVideos.js';
@@ -267,6 +274,107 @@ function bootstrap() {
     openSnapshot();
   });
   document.getElementById('btn-print-snapshot')?.addEventListener('click', () => window.print());
+
+  // Full Execution Blueprint (Action Plan PDF / Google Doc) Modal
+  let lastBlueprint = null;
+  const setBlueprintStatus = (kind, html) => {
+    const box = document.getElementById('blueprint-export-status');
+    if (!box) return;
+    if (!html) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.className = `no-print callout ${kind === 'ok' ? 'callout-green' : kind === 'err' ? 'callout-amber' : ''}`;
+    box.innerHTML = html;
+    box.hidden = false;
+  };
+  const openBlueprint = () => {
+    const modal = document.getElementById('blueprint-modal');
+    const body = document.getElementById('blueprint-body');
+    if (!modal || !body || !store.activePlan) return;
+    setBlueprintStatus('', '');
+    const mc = store.getCachedMc();
+    lastBlueprint = buildExecutionBlueprint(store.activePlan, mc, {
+      dollarMode: store.dollarMode,
+      scenarioName: store.activeScenario?.name || store.activePlan.name,
+    });
+    body.innerHTML = renderBlueprintHtml(lastBlueprint);
+    modal.hidden = false;
+  };
+  window.addEventListener('meridian:open-blueprint', openBlueprint);
+  document.getElementById('btn-blueprint')?.addEventListener('click', openBlueprint);
+  document.getElementById('mobile-blueprint')?.addEventListener('click', () => {
+    document.getElementById('mobile-drawer').hidden = true;
+    openBlueprint();
+  });
+  document.getElementById('btn-print-blueprint')?.addEventListener('click', () => {
+    document.body.classList.add('print-blueprint');
+    const cleanup = () => {
+      document.body.classList.remove('print-blueprint');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 1500);
+  });
+  document.getElementById('btn-md-blueprint')?.addEventListener('click', () => {
+    if (!lastBlueprint) openBlueprint();
+    const slug = (lastBlueprint.scenarioName || 'meridian-plan').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    downloadTextFile(`${slug}-action-blueprint.md`, buildBlueprintMarkdown(lastBlueprint), 'text/markdown;charset=utf-8');
+  });
+  document.getElementById('btn-html-blueprint')?.addEventListener('click', () => {
+    if (!lastBlueprint) openBlueprint();
+    const slug = (lastBlueprint.scenarioName || 'meridian-plan').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    downloadTextFile(`${slug}-action-blueprint.html`, buildBlueprintDocumentHtml(lastBlueprint), 'text/html;charset=utf-8');
+  });
+  document.getElementById('btn-gdoc-blueprint')?.addEventListener('click', async (e) => {
+    if (!lastBlueprint) openBlueprint();
+    const btn = e.currentTarget;
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Preparing Google Doc…';
+    setBlueprintStatus('', '');
+    const htmlDoc = buildBlueprintDocumentHtml(lastBlueprint);
+    const mdDoc = buildBlueprintMarkdown(lastBlueprint);
+    try {
+      const title = `${lastBlueprint.scenarioName} — Meridian Retirement Action Blueprint (${lastBlueprint.generatedDate})`;
+      const res = await createExecutionBlueprintGoogleDoc({ title, htmlContent: htmlDoc });
+      if (res?.fallbackLocalExport) {
+        try {
+          if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+            await navigator.clipboard.write([
+              new ClipboardItem({
+                'text/html': new Blob([htmlDoc], { type: 'text/html' }),
+                'text/plain': new Blob([mdDoc], { type: 'text/plain' }),
+              }),
+            ]);
+          } else {
+            await navigator.clipboard?.writeText(mdDoc);
+          }
+        } catch {
+          // Clipboard permission may be restricted; user still gets Docs link + download buttons
+        }
+        setBlueprintStatus(
+          'ok',
+          `<strong>Formatted Blueprint Copied!</strong> <a class="btn btn-xs btn-primary" href="https://docs.new" target="_blank" rel="noopener noreferrer" style="margin-left:8px">Open Blank Google Doc &amp; Paste (Cmd/Ctrl+V) ↗</a> <span class="muted-sm" style="margin-left:8px">${esc(res.reason)}</span>`
+        );
+      } else if (res?.docUrl && /^https?:\/\//i.test(res.docUrl)) {
+        setBlueprintStatus(
+          'ok',
+          `<strong>Google Doc Created in Your Drive:</strong> <a class="btn btn-xs btn-primary" href="${esc(res.docUrl)}" target="_blank" rel="noopener noreferrer" style="margin-left:8px">Open Google Doc ↗</a> <span class="muted-sm" style="margin-left:8px">${esc(res.docName)}</span>`
+        );
+      }
+    } catch (err) {
+      setBlueprintStatus(
+        'err',
+        `<strong>Could not create Google Doc automatically:</strong> ${esc(err?.message || 'Popup closed or Drive consent skipped.')} You can still use <strong>Save / Print PDF</strong>, <strong>Markdown (.md)</strong>, or <strong>HTML</strong>.`
+      );
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  });
 
   // Backup / Restore modal
   const openBackup = () => {

@@ -193,6 +193,7 @@
 
           <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary" data-help="topbar-backup" data-no-calc>Save / Load</button>
           <button type="button" id="btn-snapshot" class="btn btn-sm btn-secondary" data-help="topbar-snapshot">Snapshot</button>
+          <button type="button" id="btn-blueprint" class="btn btn-sm btn-primary" data-help="topbar-blueprint" title="Generate step-by-step Execution Blueprint (PDF / Google Doc)">Action Plan</button>
           <button type="button" id="btn-theme" class="btn btn-sm btn-icon" data-help="topbar-theme" data-no-calc aria-label="Toggle color theme" title="Toggle light/dark mode">◐</button>
         </div>
       </header>
@@ -277,6 +278,7 @@
           <button class="btn btn-primary" id="mobile-install-ios" type="button">📱 Install iPhone Demo App</button>
           <button class="btn btn-secondary" id="mobile-toggle-help" type="button">💡 Toggle Hover Help</button>
           <button class="btn btn-secondary" id="mobile-toggle-calc-help" type="button">🧮 Toggle Calculation Help (fx)</button>
+          <button class="btn btn-primary" id="mobile-blueprint" type="button">📋 Action Plan Blueprint (PDF / Doc)</button>
           <button class="btn btn-secondary" id="mobile-snapshot" type="button">⎙ 1-Page Snapshot / Print PDF</button>
           <button class="btn btn-secondary" id="mobile-backup" type="button">↓ Save / Load JSON Backup</button>
           <button class="btn btn-secondary" id="mobile-signout" type="button">Sign Out</button>
@@ -348,6 +350,27 @@
         </div>
       </div>
       <div id="snapshot-body" class="snapshot-body"></div>
+    </div>
+  </div>
+
+  <!-- Step-by-Step Retirement Execution Blueprint Modal -->
+  <div id="blueprint-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-xl">
+      <div class="modal-header no-print">
+        <div>
+          <h2 class="serif-title">Retirement Execution Blueprint (Action Plan)</h2>
+          <p class="muted-sm">Personalized step-by-step playbook for rebalancing, Roth tax-funding, rental decisions, withdrawals &amp; estate legacy.</p>
+        </div>
+        <div class="modal-header-actions" style="flex-wrap:wrap">
+          <button type="button" class="btn btn-sm btn-primary" id="btn-print-blueprint">🖨 Save / Print PDF</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-gdoc-blueprint" style="background:var(--blue, #1a73e8);border-color:var(--blue, #1a73e8)">📄 Copy / Open Google Doc</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-md-blueprint">⬇ Markdown (.md)</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-html-blueprint">⬇ HTML</button>
+          <button type="button" class="btn btn-sm btn-secondary" data-close-modal="blueprint-modal">Close</button>
+        </div>
+      </div>
+      <div id="blueprint-export-status" class="no-print" style="margin-bottom:10px" hidden></div>
+      <div id="blueprint-body" class="blueprint-body"></div>
     </div>
   </div>
 

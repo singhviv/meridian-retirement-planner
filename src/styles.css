@@ -3833,3 +3833,143 @@ body.calc-help-on .ch-hovered {
     line-height: 1;
   }
 }
+
+/* ===== Retirement Execution Blueprint Modal & Print ===== */
+.blueprint-body {
+  overflow-y: auto;
+  max-height: 75vh;
+  padding-right: 4px;
+}
+.bp-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.bp-cover {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--accent);
+}
+.bp-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.bp-title {
+  margin: 4px 0 6px;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  color: var(--text);
+}
+.bp-meta {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.bp-readiness {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  padding: 10px 16px;
+  text-align: right;
+  min-width: 130px;
+}
+.bp-big-pct {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--accent);
+  line-height: 1.1;
+}
+.bp-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.bp-section h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.bp-lead, .bp-note {
+  margin: 6px 0 8px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.bp-callout {
+  background: var(--blue-soft, rgba(29, 95, 167, 0.09));
+  border-left: 4px solid var(--blue, #1a73e8);
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 8px 0 10px;
+}
+.bp-callout-warn {
+  background: var(--amber-soft);
+  border-left: 4px solid var(--amber);
+}
+.bp-subcard {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 8px 0;
+}
+.bp-steps, .bp-bullets {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.bp-steps li, .bp-bullets li {
+  margin: 5px 0;
+}
+.row-best {
+  background: var(--accent-soft);
+}
+@media print {
+  body.print-blueprint #snapshot-modal { display: none !important; }
+  body.print-blueprint #blueprint-modal {
+    display: block !important;
+    position: static !important;
+    background: none !important;
+    padding: 0 !important;
+  }
+  body.print-blueprint #blueprint-modal .modal-card {
+    box-shadow: none !important;
+    border: none !important;
+    max-height: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  body.print-blueprint .blueprint-body {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  body.print-blueprint .bp-section,
+  body.print-blueprint .bp-subcard,
+  body.print-blueprint .kpi-card {
+    background: #fff !important;
+    color: #111 !important;
+    border-color: #cbd5e1 !important;
+    break-inside: avoid;
+  }
+  body.print-blueprint .bp-doc * {
+    color: #111 !important;
+  }
+}
+
