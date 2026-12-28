@@ -42,8 +42,11 @@ function checkField(plan, path, label) {
   return `<label class="check-row"><input type="checkbox" data-path="${path}" data-kind="bool" ${getPath(plan, path) ? 'checked' : ''} /> ${label}</label>`;
 }
 
-export function renderAssumptionsView(root, store) {
+export function renderAssumptionsView(root, store, opts = {}) {
   const plan = store.activePlan;
+  const embedded = Boolean(opts.embedded);
+  const isStreamlined = store.uxMode !== 'classic';
+  const isAdv = !isStreamlined || store.detailLevel === 'advanced';
   const hh = plan.household;
   const pName = esc(hh.primary.name || 'Primary');
   const sName = esc(hh.spouse?.name || 'Spouse');
@@ -71,14 +74,82 @@ export function renderAssumptionsView(root, store) {
   const mc = store.getCachedMc();
   const demo = getDemoVideoForView('assumptions');
 
+  const advancedModelFields = `
+    <div class="form-grid-2">
+      ${numField(plan, 'portfolio.dividendYield', 'Taxable dividend yield (%)', 'Qualified dividends taxed every year.', 'step="0.1" min="0" max="8"')}
+      ${numField(plan, 'portfolio.bondYield', 'Taxable bond interest yield (%)', 'Taxed every year as ordinary income.', 'step="0.1" min="0" max="10"')}
+      ${selectField(plan, 'portfolio.mcReturnModel', 'Monte Carlo return model', MC_RETURN_MODELS.map((m) => ({ value: m.id, label: m.label })))}
+      ${selectField(plan, 'household.longevityMode', 'Longevity in Monte Carlo', [
+        { value: 'fixed', label: 'Fixed — live to planned ages' },
+        { value: 'stochastic', label: 'Stochastic — Gompertz mortality' },
+      ], 'Stochastic: ~25% of trials outlive each planned age (and some die earlier).')}
+      ${numField(plan, 'portfolio.returnShift', 'Return shift (decimal, e.g. -0.01)', 'Stress-test lower or higher returns on every year.', 'step="0.0025" min="-0.05" max="0.05"')}
+    </div>`;
+
+  const advancedTaxFields = `
+    <div class="form-grid-2">
+      ${numField(plan, 'strategy.ssHaircutPct', 'Social Security cut (%)', 'Trustees project ~23% if Congress does nothing.', 'step="1" min="0" max="50"')}
+      ${numField(plan, 'strategy.ssHaircutYear', 'Cut starts in year', '', 'step="1" min="2027" max="2045"')}
+      ${numField(plan, 'strategy.ssColaRate', 'Custom SS COLA (decimal, e.g. 0.02)', 'Applied post-claim only when Custom COLA is selected.', 'step="0.002" min="0" max="0.08"')}
+      ${numField(plan, 'accounts.rothBasisPct', 'Roth balance that is contributions (%)', 'Withdrawable any time tax- & penalty-free.', 'step="1" min="0" max="100"')}
+      ${numField(plan, 'accounts.jointSplitPrimaryPct', `"Joint" IRA/Roth attributed to ${pName} (%)`, 'Drives per-owner RMD and 59½ timing.', 'step="5" min="0" max="100"')}
+    </div>
+    ${checkField(plan, 'strategy.ltcgHarvest', 'Harvest gains in the 0% federal LTCG bracket each year (skipped on ACA, capped below IRMAA)')}
+    <h3 style="margin:14px 0 6px;font-size:14px">Early-access rules (before 59½)</h3>
+    <div class="form-grid-2">
+      <div>${checkField(plan, 'household.primary.ruleOf55', `${pName}: Rule of 55 (left employer at 55+)`)}
+        ${numField(plan, 'household.primary.sepp72tAnnual', `${pName}: 72(t) SEPP $/yr`, '', 'step="1000" min="0"')}</div>
+      ${hh.includeSpouse ? `<div>${checkField(plan, 'household.spouse.ruleOf55', `${sName}: Rule of 55 (left employer at 55+)`)}
+        ${numField(plan, 'household.spouse.sepp72tAnnual', `${sName}: 72(t) SEPP $/yr`, '', 'step="1000" min="0"')}</div>` : ''}
+    </div>`;
+
+  const limitationsBody = `
+      <div class="grid-2">
+        <div>
+          <h3 style="font-size:14px;margin:0 0 6px">Data sources</h3>
+          <ul class="muted-list">
+            <li>Projection starts in <strong>${effectiveStartYear}</strong> (Tax-pack source: <strong>${esc(statusLabel)}</strong>); published JSON rules through <strong>${latestTaxYear}</strong>, later years indexed by your inflation assumption.</li>
+            ${meta.map((m) => `<li><strong>${m.year} tables</strong> (verified ${esc(m.verifiedOn)}): ${m.sources.map(esc).join('; ')}</li>`).join('')}
+            <li>Historical returns 1928–2025: Damodaran (NYU Stern) S&amp;P 500, 10-yr Treasury/Baa bonds, T-bills; BLS CPI-U.</li>
+          </ul>
+          <h3 style="font-size:14px;margin:12px 0 6px">Capital-market assumptions (nominal)</h3>
+          <ul class="muted-list">
+            <li>Stocks ${(M.equity.nominalMean * 100).toFixed(1)}% average, ${(M.equity.stdDev * 100).toFixed(1)}% volatility · Bonds ${(M.bond.nominalMean * 100).toFixed(1)}% / ${(M.bond.stdDev * 100).toFixed(1)}% · Cash ${(M.cash.nominalMean * 100).toFixed(1)}%</li>
+            <li>Inflation ${(Number(plan.expenses.inflationRate) * 100).toFixed(1)}% (yours), healthcare ${(Number(plan.expenses.healthcareInflation) * 100).toFixed(1)}%</li>
+            <li>The deterministic tables use the ${plan.portfolio.projectionBasis === 'average' ? '<strong>average</strong> (optimistic)' : '<strong>median</strong>'} return path; Monte Carlo samples full return distributions.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 style="font-size:14px;margin:0 0 6px">Modeled</h3>
+          <ul class="muted-list">
+            <li>Federal brackets, LTCG 0/15/20 stacking, NIIT, OBBBA senior deduction, SS taxation, state income tax with retirement exclusions, CA early-distribution tax</li>
+            <li>10% early-withdrawal penalty, Rule of 55, 72(t), Roth contribution/conversion ordering &amp; 5-year clocks, HSA rules</li>
+            <li>Per-owner RMDs (SECURE 2.0 ages), QCDs, spousal rollover, survivor filing (QSS), IRMAA 2-yr look-back, ACA age-rated premiums &amp; 400% FPL cliff</li>
+            <li>Dividends/interest taxed yearly, cost basis, rental depreciation &amp; recapture, home-sale exclusion, federal &amp; state estate tax, SECURE 10-year heir taxes</li>
+          </ul>
+          <h3 style="font-size:14px;margin:12px 0 6px">Not modeled / simplified</h3>
+          <ul class="muted-list">
+            <li>Itemized deductions (standard deduction assumed), AMT, state-specific SS taxation details, local/city taxes</li>
+            <li>Tax-loss harvesting, wash sales, fund-level capital-gain distributions, foreign tax credits</li>
+            <li>Mid-year timing (all flows annual), exact Medicare Part D plan costs, long-term-care insurance underwriting</li>
+            <li>Future law changes beyond the selected scenario. <strong>This is an educational planning tool, not tax, legal or investment advice</strong> — confirm material decisions with a CPA/CFP.</li>
+          </ul>
+        </div>
+      </div>`;
+
   root.innerHTML = `
+    ${
+      embedded
+        ? ''
+        : `
     <div class="view-header">
       <div>
         <h1 class="view-title">Assumptions &amp; Model Settings</h1>
         <p class="view-subtitle">Every number Meridian produces depends on these settings. Review them, then read the limitations below before acting on any result.</p>
       </div>
       <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" data-demo-key="${esc(demo.key)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
-    </div>
+    </div>`
+    }
 
     <div class="grid-2">
       <div class="card" data-help="card-model-settings">
@@ -95,16 +166,16 @@ export function renderAssumptionsView(root, store) {
             { value: 'uniform', label: 'Same mix in every account' },
             { value: 'tax_efficient', label: 'Tax-efficient (stocks in Roth, bonds in IRA)' },
           ])}
-          ${numField(plan, 'portfolio.dividendYield', 'Taxable dividend yield (%)', 'Qualified dividends taxed every year.', 'step="0.1" min="0" max="8"')}
-          ${numField(plan, 'portfolio.bondYield', 'Taxable bond interest yield (%)', 'Taxed every year as ordinary income.', 'step="0.1" min="0" max="10"')}
-          ${selectField(plan, 'portfolio.mcReturnModel', 'Monte Carlo return model', MC_RETURN_MODELS.map((m) => ({ value: m.id, label: m.label })))}
           ${numField(plan, 'portfolio.mcTrials', 'Monte Carlo trials', 'Each trial re-runs the full tax engine (runs in the background).', 'step="100" min="100" max="2000"')}
-          ${selectField(plan, 'household.longevityMode', 'Longevity in Monte Carlo', [
-            { value: 'fixed', label: 'Fixed — live to planned ages' },
-            { value: 'stochastic', label: 'Stochastic — Gompertz mortality' },
-          ], 'Stochastic: ~25% of trials outlive each planned age (and some die earlier).')}
-          ${numField(plan, 'portfolio.returnShift', 'Return shift (decimal, e.g. -0.01)', 'Stress-test lower or higher returns on every year.', 'step="0.0025" min="-0.05" max="0.05"')}
         </div>
+        ${
+          isStreamlined
+            ? `<details class="ux-drawer" style="margin-top:10px" ${isAdv ? 'open' : ''}>
+                <summary>Advanced Return, Dividend &amp; Mortality Model Settings</summary>
+                <div class="ux-drawer-body">${advancedModelFields}</div>
+              </details>`
+            : `<div style="margin-top:10px">${advancedModelFields}</div>`
+        }
         <div class="callout" style="margin-top:12px">
           <strong>Current result:</strong> ${mc.provisional ? 'refining in background…' : `${mc.successRate}% success`}
           (95% confidence ${esc(String(mc.successCi95?.[0] ?? '–'))}–${esc(String(mc.successCi95?.[1] ?? '–'))}%, ${mc.trials} trials, ${esc(mc.model || 'normal')} model${mc.stochasticLongevity ? ', stochastic longevity' : ''}).
@@ -131,25 +202,20 @@ export function renderAssumptionsView(root, store) {
             { value: 'current', label: 'Current law (OBBBA brackets permanent)' },
             { value: 'higher_rates', label: 'Higher rates: +3 pts from 2030' },
           ])}
-          ${numField(plan, 'strategy.ssHaircutPct', 'Social Security cut (%)', 'Trustees project ~23% if Congress does nothing.', 'step="1" min="0" max="50"')}
-          ${numField(plan, 'strategy.ssHaircutYear', 'Cut starts in year', '', 'step="1" min="2027" max="2045"')}
           ${selectField(plan, 'strategy.ssColaMode', 'Social Security COLA', [
             { value: 'cpi', label: 'Match CPI inflation (Statutory SSA COLA)' },
             { value: 'custom', label: 'Custom annual COLA rate' },
           ], 'CPI-linked keeps Today’s $ flat while Future $ increases with CPI.')}
-          ${numField(plan, 'strategy.ssColaRate', 'Custom SS COLA (decimal, e.g. 0.02)', 'Applied post-claim only when Custom COLA is selected.', 'step="0.002" min="0" max="0.08"')}
           ${numField(plan, 'strategy.acaBenchmark40Monthly', 'ACA benchmark silver, age 40 ($/mo)', 'Look up your county on healthcare.gov; engine age-rates it.', 'step="5" min="250" max="1500"')}
-          ${numField(plan, 'accounts.rothBasisPct', 'Roth balance that is contributions (%)', 'Withdrawable any time tax- & penalty-free.', 'step="1" min="0" max="100"')}
-          ${numField(plan, 'accounts.jointSplitPrimaryPct', `"Joint" IRA/Roth attributed to ${pName} (%)`, 'Drives per-owner RMD and 59½ timing.', 'step="5" min="0" max="100"')}
         </div>
-        ${checkField(plan, 'strategy.ltcgHarvest', 'Harvest gains in the 0% federal LTCG bracket each year (skipped on ACA, capped below IRMAA)')}
-        <h3 style="margin:14px 0 6px;font-size:14px">Early-access rules (before 59½)</h3>
-        <div class="form-grid-2">
-          <div>${checkField(plan, 'household.primary.ruleOf55', `${pName}: Rule of 55 (left employer at 55+)`)}
-            ${numField(plan, 'household.primary.sepp72tAnnual', `${pName}: 72(t) SEPP $/yr`, '', 'step="1000" min="0"')}</div>
-          ${hh.includeSpouse ? `<div>${checkField(plan, 'household.spouse.ruleOf55', `${sName}: Rule of 55 (left employer at 55+)`)}
-            ${numField(plan, 'household.spouse.sepp72tAnnual', `${sName}: 72(t) SEPP $/yr`, '', 'step="1000" min="0"')}</div>` : ''}
-        </div>
+        ${
+          isStreamlined
+            ? `<details class="ux-drawer" style="margin-top:10px" ${isAdv ? 'open' : ''}>
+                <summary>Advanced Social Security Cut, 0% Gain Harvesting &amp; Pre-59½ Rules</summary>
+                <div class="ux-drawer-body">${advancedTaxFields}</div>
+              </details>`
+            : `<div style="margin-top:10px">${advancedTaxFields}</div>`
+        }
       </div>
     </div>
 
@@ -213,38 +279,14 @@ export function renderAssumptionsView(root, store) {
         <h2 class="card-title">Assumptions &amp; Limitations <span class="hh-q">?</span></h2>
         <p class="card-subtitle">What the engine models, what it doesn't, and where the numbers come from.</p>
       </div></div>
-      <div class="grid-2">
-        <div>
-          <h3 style="font-size:14px;margin:0 0 6px">Data sources</h3>
-          <ul class="muted-list">
-            <li>Projection starts in <strong>${effectiveStartYear}</strong> (Tax-pack source: <strong>${esc(statusLabel)}</strong>); published JSON rules through <strong>${latestTaxYear}</strong>, later years indexed by your inflation assumption.</li>
-            ${meta.map((m) => `<li><strong>${m.year} tables</strong> (verified ${esc(m.verifiedOn)}): ${m.sources.map(esc).join('; ')}</li>`).join('')}
-            <li>Historical returns 1928–2025: Damodaran (NYU Stern) S&amp;P 500, 10-yr Treasury/Baa bonds, T-bills; BLS CPI-U.</li>
-          </ul>
-          <h3 style="font-size:14px;margin:12px 0 6px">Capital-market assumptions (nominal)</h3>
-          <ul class="muted-list">
-            <li>Stocks ${(M.equity.nominalMean * 100).toFixed(1)}% average, ${(M.equity.stdDev * 100).toFixed(1)}% volatility · Bonds ${(M.bond.nominalMean * 100).toFixed(1)}% / ${(M.bond.stdDev * 100).toFixed(1)}% · Cash ${(M.cash.nominalMean * 100).toFixed(1)}%</li>
-            <li>Inflation ${(Number(plan.expenses.inflationRate) * 100).toFixed(1)}% (yours), healthcare ${(Number(plan.expenses.healthcareInflation) * 100).toFixed(1)}%</li>
-            <li>The deterministic tables use the ${plan.portfolio.projectionBasis === 'average' ? '<strong>average</strong> (optimistic)' : '<strong>median</strong>'} return path; Monte Carlo samples full return distributions.</li>
-          </ul>
-        </div>
-        <div>
-          <h3 style="font-size:14px;margin:0 0 6px">Modeled</h3>
-          <ul class="muted-list">
-            <li>Federal brackets, LTCG 0/15/20 stacking, NIIT, OBBBA senior deduction, SS taxation, state income tax with retirement exclusions, CA early-distribution tax</li>
-            <li>10% early-withdrawal penalty, Rule of 55, 72(t), Roth contribution/conversion ordering &amp; 5-year clocks, HSA rules</li>
-            <li>Per-owner RMDs (SECURE 2.0 ages), QCDs, spousal rollover, survivor filing (QSS), IRMAA 2-yr look-back, ACA age-rated premiums &amp; 400% FPL cliff</li>
-            <li>Dividends/interest taxed yearly, cost basis, rental depreciation &amp; recapture, home-sale exclusion, federal &amp; state estate tax, SECURE 10-year heir taxes</li>
-          </ul>
-          <h3 style="font-size:14px;margin:12px 0 6px">Not modeled / simplified</h3>
-          <ul class="muted-list">
-            <li>Itemized deductions (standard deduction assumed), AMT, state-specific SS taxation details, local/city taxes</li>
-            <li>Tax-loss harvesting, wash sales, fund-level capital-gain distributions, foreign tax credits</li>
-            <li>Mid-year timing (all flows annual), exact Medicare Part D plan costs, long-term-care insurance underwriting</li>
-            <li>Future law changes beyond the selected scenario. <strong>This is an educational planning tool, not tax, legal or investment advice</strong> — confirm material decisions with a CPA/CFP.</li>
-          </ul>
-        </div>
-      </div>
+      ${
+        isStreamlined
+          ? `<details class="ux-drawer" ${isAdv ? 'open' : ''}>
+              <summary>Data Sources, Capital-Market Assumptions &amp; Model Limitations (${availYears[0]}–${latestTaxYear})</summary>
+              <div class="ux-drawer-body">${limitationsBody}</div>
+            </details>`
+          : limitationsBody
+      }
     </div>
   `;
 

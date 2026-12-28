@@ -12,6 +12,7 @@ import {
 } from '../../data/defaults.js';
 import { getAnnualSsBenefit } from '../../engine/socialSecurity.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
+import { renderAssumptionsView } from './assumptionsView.js';
 
 const PLAN_TABS = [
   { id: 'household', label: '1. Household & Location', help: 'tab-household' },
@@ -23,7 +24,12 @@ const PLAN_TABS = [
 
 export function renderPlanView(root, store) {
   const plan = store.activePlan;
-  const activeTab = store.activePlanTab || 'household';
+  const isStreamlined = store.uxMode !== 'classic';
+  const tabs = isStreamlined
+    ? [...PLAN_TABS, { id: 'assumptions', label: '6. Model & Tax Rules', help: 'tab-assumptions' }]
+    : PLAN_TABS;
+  const rawTab = store.activePlanTab || 'household';
+  const activeTab = tabs.some((t) => t.id === rawTab) ? rawTab : 'household';
   const eff = getEffectiveAccounts(plan);
   const demo = getDemoVideoForView('plan', activeTab);
 
@@ -38,30 +44,36 @@ export function renderPlanView(root, store) {
       : Number(b.annual) || 0;
     return sum + val;
   }, 0);
+  const hasCoreInputs = Boolean(plan.household?.primary?.dob && eff.totalInvestable > 0 && baseSpend > 0);
 
   let tabHtml = '';
   if (activeTab === 'household') tabHtml = renderHouseholdTab(plan);
   else if (activeTab === 'income') tabHtml = renderIncomeTab(plan);
   else if (activeTab === 'expenses') tabHtml = renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend);
   else if (activeTab === 'accounts') tabHtml = renderAccountsTab(plan, eff);
+  else if (activeTab === 'assumptions') tabHtml = '<div id="plan-assumptions-slot"></div>';
   else tabHtml = renderRealEstateTab(plan);
 
   root.innerHTML = `
     <div class="view-header">
       <div>
-        <h1 class="view-title">Your Financial Plan</h1>
+        <h1 class="view-title">${isStreamlined ? 'My Plan' : 'Your Financial Plan'}</h1>
         <p class="view-subtitle">Enter lump-sum figures — zero bank account linking required. Changes auto-save privately to your account.</p>
         <div class="summary-chips">
           <span class="badge badge-green">Portfolio: ${esc(fmtCompact(eff.totalInvestable))}</span>
           <span class="badge badge-blue">Rental &amp; Passive: ${esc(fmtMoney(rentalNetTotal + passiveTotal))}/yr</span>
           <span class="badge">Base Spend: ${esc(fmtMoney(baseSpend))}/yr</span>
+          ${isStreamlined ? `<span class="badge ${hasCoreInputs ? 'badge-green' : 'badge-amber'}">${hasCoreInputs ? '✓ Core Inputs Ready' : 'Finish Core Inputs'}</span>` : ''}
         </div>
       </div>
-      ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+      <div class="btn-row">
+        ${isStreamlined ? '<button type="button" class="btn btn-secondary" id="plan-open-wizard">⚡ Quick Setup Wizard</button>' : ''}
+        ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+      </div>
     </div>
 
     <div class="tab-bar" role="tablist">
-      ${PLAN_TABS.map(
+      ${tabs.map(
         (t) => `<button type="button" role="tab" class="tab-btn ${activeTab === t.id ? 'active' : ''}" data-plan-tab="${t.id}" data-help="${t.help}">${esc(t.label)}<span class="hh-q">?</span></button>`
       ).join('')}
     </div>
@@ -69,9 +81,19 @@ export function renderPlanView(root, store) {
     <div id="plan-tab-content">${tabHtml}</div>
   `;
 
+  root.querySelector('#plan-open-wizard')?.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('meridian:open-wizard', { detail: { startBlank: false } }));
+  });
+
   root.querySelectorAll('[data-plan-tab]').forEach((btn) => {
     btn.addEventListener('click', () => store.setActivePlanTab(btn.getAttribute('data-plan-tab')));
   });
+
+  if (activeTab === 'assumptions') {
+    const slot = root.querySelector('#plan-assumptions-slot');
+    if (slot) renderAssumptionsView(slot, store, { embedded: true });
+    return;
+  }
 
   bindPlanTabEvents(root, store, activeTab);
 }

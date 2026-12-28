@@ -14,7 +14,7 @@ import {
 import { MeridianStore } from './ui/state.js';
 import { initHoverHelp } from './ui/hoverHelp.js';
 import { initCalcHelp } from './ui/calcHelp.js';
-import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor } from './ui/choiceAdvisor.js';
+import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor, isChoiceAdvisorEnabled, setChoiceAdvisorEnabled } from './ui/choiceAdvisor.js';
 import { esc, downloadTextFile } from './ui/format.js';
 import { computeMilestones } from './engine/milestones.js';
 import { searchOverviewAssistant } from './engine/assistantGuide.js';
@@ -41,6 +41,12 @@ import { renderAssumptionsView } from './ui/views/assumptionsView.js';
 import { renderActionPlanView } from './ui/views/actionPlanView.js';
 import { renderInsightsView } from './ui/views/insightsView.js';
 import { renderSnapshotBody } from './ui/views/snapshotView.js';
+import {
+  renderOptimizePillarView,
+  renderExplorePillarView,
+  renderActionCenterPillarView,
+} from './ui/views/pillarViews.js';
+import { openQuickSetupWizard } from './ui/quickWizard.js';
 
 const { redirected, standaloneUrl } = normalizeLocalhostOrReturnUrl();
 if (!redirected) {
@@ -244,21 +250,101 @@ function bootstrap() {
     doSignOut();
   });
 
-  // Demo banner buttons
+  // Demo banner & Quick Setup Wizard buttons
+  const launchWizard = ({ startBlank = false } = {}) => openQuickSetupWizard(store, { startBlank });
+  window.addEventListener('meridian:open-wizard', (e) => launchWizard(e?.detail || {}));
+
   document.getElementById('btn-enter-my-numbers')?.addEventListener('click', () => {
     store.demoBannerDismissed = true;
-    store.setActiveView('plan');
+    if (store.uxMode === 'streamlined') launchWizard({ startBlank: false });
+    else store.setActiveView('plan');
   });
   document.getElementById('btn-start-blank')?.addEventListener('click', async () => {
     if (!store.canEdit) return;
     if (window.confirm('Replace the sample household with a clean blank starter plan?')) {
       await store.resetActiveToBlank();
-      store.setActiveView('plan');
+      if (store.uxMode === 'streamlined') launchWizard({ startBlank: true });
+      else store.setActiveView('plan');
     }
   });
   document.getElementById('btn-dismiss-demo')?.addEventListener('click', () => {
     store.demoBannerDismissed = true;
     store.emit();
+  });
+
+  // Topbar unified Help & Export menus + ⌘K quick guide + UX layout revert switches
+  const helpPop = document.getElementById('help-menu-popover');
+  const exportPop = document.getElementById('export-menu-popover');
+  const closePopovers = () => {
+    if (helpPop) helpPop.hidden = true;
+    if (exportPop) exportPop.hidden = true;
+    document.getElementById('btn-help-menu')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('btn-export-menu')?.setAttribute('aria-expanded', 'false');
+  };
+  document.getElementById('btn-help-menu')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const nextOpen = helpPop?.hidden ?? false;
+    closePopovers();
+    if (helpPop) helpPop.hidden = !nextOpen;
+    e.currentTarget.setAttribute('aria-expanded', String(nextOpen));
+  });
+  document.getElementById('btn-export-menu')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const nextOpen = exportPop?.hidden ?? false;
+    closePopovers();
+    if (exportPop) exportPop.hidden = !nextOpen;
+    e.currentTarget.setAttribute('aria-expanded', String(nextOpen));
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.topbar-menu-wrap')) closePopovers();
+  });
+
+  document.getElementById('menu-hover-help')?.addEventListener('click', () => {
+    closePopovers();
+    store.toggleHoverHelp();
+  });
+  document.getElementById('menu-calc-help')?.addEventListener('click', () => {
+    closePopovers();
+    store.toggleCalcHelp();
+  });
+  document.getElementById('menu-choice-advisor')?.addEventListener('click', () => {
+    closePopovers();
+    setChoiceAdvisorEnabled(!isChoiceAdvisorEnabled());
+    store.emit();
+  });
+  document.getElementById('menu-watch-demo')?.addEventListener('click', () => {
+    closePopovers();
+    let v = store.activeView;
+    if (v === 'optimize') v = store.activeOptimizeTab || 'roth';
+    else if (v === 'explore') v = store.activeExploreTab || 'cashflow';
+    else if (v === 'action_center') v = store.activeActionTab === 'todo' ? 'action' : (store.activeActionTab || 'action');
+    const demo = getDemoVideoForView(v, store.activePlanTab);
+    if (demo) window.__openDemoVideoModal?.(demo);
+    else store.setActiveView('demos');
+  });
+  document.getElementById('menu-quick-wizard')?.addEventListener('click', () => {
+    closePopovers();
+    launchWizard({ startBlank: false });
+  });
+  document.getElementById('mobile-quick-wizard')?.addEventListener('click', () => {
+    document.getElementById('mobile-drawer').hidden = true;
+    launchWizard({ startBlank: false });
+  });
+
+  const toggleUxMode = () => {
+    closePopovers();
+    store.setUxMode(store.uxMode === 'streamlined' ? 'classic' : 'streamlined');
+  };
+  document.getElementById('menu-toggle-ux')?.addEventListener('click', toggleUxMode);
+  document.getElementById('sidebar-toggle-ux')?.addEventListener('click', toggleUxMode);
+  document.getElementById('mobile-toggle-ux')?.addEventListener('click', () => {
+    document.getElementById('mobile-drawer').hidden = true;
+    toggleUxMode();
+  });
+
+  document.getElementById('btn-cmd-search')?.addEventListener('click', () => {
+    window.__openAssistantPopup?.('');
+    setTimeout(() => document.getElementById('assistant-modal-input')?.focus(), 50);
   });
 
   // Snapshot modal
@@ -269,6 +355,18 @@ function bootstrap() {
     modal.hidden = false;
   };
   document.getElementById('btn-snapshot')?.addEventListener('click', openSnapshot);
+  document.getElementById('menu-open-snapshot')?.addEventListener('click', () => {
+    closePopovers();
+    openSnapshot();
+  });
+  document.getElementById('menu-open-blueprint')?.addEventListener('click', () => {
+    closePopovers();
+    window.dispatchEvent(new CustomEvent('meridian:open-blueprint'));
+  });
+  document.getElementById('menu-open-saveload')?.addEventListener('click', () => {
+    closePopovers();
+    document.getElementById('btn-saveload')?.click();
+  });
   document.getElementById('mobile-snapshot')?.addEventListener('click', () => {
     document.getElementById('mobile-drawer').hidden = true;
     openSnapshot();
@@ -827,7 +925,14 @@ function bootstrap() {
     }
   });
   document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      window.__openAssistantPopup?.('');
+      setTimeout(() => document.getElementById('assistant-modal-input')?.focus(), 50);
+      return;
+    }
     if (e.key === 'Escape') {
+      closePopovers();
       stopDemoVideo();
       stopVoiceInput();
       document.querySelectorAll('.modal-backdrop').forEach((m) => { m.hidden = true; });
@@ -928,6 +1033,15 @@ function renderApp(store) {
     return;
   }
 
+  document.body.dataset.ux = store.uxMode || 'streamlined';
+  const isClassic = store.uxMode === 'classic';
+  const sideUxBtn = document.getElementById('sidebar-toggle-ux');
+  if (sideUxBtn) sideUxBtn.textContent = isClassic ? '✨ Streamlined UI' : '↺ Classic 13-Tab UI';
+  const menuUxBtn = document.getElementById('menu-toggle-ux');
+  if (menuUxBtn) menuUxBtn.innerHTML = isClassic ? '<span>✨ Switch to Streamlined 5-Pillar UI</span>' : '<span>↺ Revert to Classic 13-Tab UI</span>';
+  const mobUxBtn = document.getElementById('mobile-toggle-ux');
+  if (mobUxBtn) mobUxBtn.textContent = isClassic ? '✨ Switch to Streamlined 5-Pillar UI' : '↺ Switch to Classic 13-Tab UI';
+
   // Owner-only Account Management nav visibility
   const navAccounts = document.getElementById('nav-accounts');
   const mobileAccounts = document.getElementById('mobile-nav-accounts');
@@ -970,8 +1084,13 @@ function renderApp(store) {
   const hhLbl = document.getElementById('hover-help-label');
   const hhBanner = document.getElementById('hover-help-banner');
   const mHhBtn = document.getElementById('mobile-toggle-help');
+  const menuHh = document.getElementById('menu-hh-state');
   if (hhBtn) hhBtn.classList.toggle('active', store.hoverHelp);
   if (hhLbl) hhLbl.textContent = store.hoverHelp ? 'Hover Help: ON' : 'Hover Help: OFF';
+  if (menuHh) {
+    menuHh.textContent = store.hoverHelp ? 'ON' : 'OFF';
+    menuHh.classList.toggle('on', store.hoverHelp);
+  }
   if (mHhBtn) mHhBtn.textContent = store.hoverHelp ? '💡 Hover Help: ON (Tap to turn OFF)' : '💡 Toggle Hover Help';
   if (hhBanner) hhBanner.hidden = !store.hoverHelp;
   if (!store.hoverHelp) {
@@ -986,8 +1105,13 @@ function renderApp(store) {
   const chLbl = document.getElementById('calc-help-label');
   const chBanner = document.getElementById('calc-help-banner');
   const mChBtn = document.getElementById('mobile-toggle-calc-help');
+  const menuCh = document.getElementById('menu-ch-state');
   if (chBtn) chBtn.classList.toggle('active', Boolean(store.calcHelp));
   if (chLbl) chLbl.textContent = store.calcHelp ? 'Calculation Help: ON' : 'Calculation Help: OFF';
+  if (menuCh) {
+    menuCh.textContent = store.calcHelp ? 'ON' : 'OFF';
+    menuCh.classList.toggle('on', Boolean(store.calcHelp));
+  }
   if (mChBtn) mChBtn.textContent = store.calcHelp ? '🧮 Calculation Help: ON (Tap to turn OFF)' : '🧮 Toggle Calculation Help (fx)';
   if (chBanner) chBanner.hidden = !store.calcHelp;
   if (!store.calcHelp) {
@@ -995,6 +1119,15 @@ function renderApp(store) {
     if (chCard) chCard.hidden = true;
     document.querySelectorAll('.ch-hovered').forEach((el) => el.classList.remove('ch-hovered'));
   }
+
+  const menuCa = document.getElementById('menu-ca-state');
+  if (menuCa) {
+    const caOn = isChoiceAdvisorEnabled();
+    menuCa.textContent = caOn ? 'ON' : 'OFF';
+    menuCa.classList.toggle('on', caOn);
+  }
+  const helpMenuBtn = document.getElementById('btn-help-menu');
+  if (helpMenuBtn) helpMenuBtn.classList.toggle('active', Boolean(store.hoverHelp || store.calcHelp));
 
   // Scenario selector
   const sel = document.getElementById('scenario-select');
@@ -1026,7 +1159,9 @@ function renderApp(store) {
   });
   const moreBtn = document.getElementById('btn-mobile-more');
   if (moreBtn) {
-    const primaryMobile = new Set(['overview', 'plan', 'cashflow', 'roth']);
+    const primaryMobile = isClassic
+      ? new Set(['overview', 'plan', 'cashflow', 'roth'])
+      : new Set(['overview', 'plan', 'optimize', 'explore']);
     moreBtn.classList.toggle('active', !primaryMobile.has(store.activeView));
   }
 
@@ -1036,13 +1171,20 @@ function renderApp(store) {
   const soonCount = computeMilestones(store.activePlan).filter((m) => m.date >= today && m.date <= twoYrsOut).length;
   const badge = document.getElementById('nav-alerts-badge');
   if (badge) badge.textContent = String(soonCount);
+  const badgeStr = document.getElementById('nav-alerts-badge-streamlined');
+  if (badgeStr) badgeStr.textContent = String(soonCount);
   const mobileBadge = document.getElementById('mobile-alerts-badge');
   if (mobileBadge) mobileBadge.textContent = String(soonCount);
+  const mobileBadgeStr = document.getElementById('mobile-alerts-badge-streamlined');
+  if (mobileBadgeStr) mobileBadgeStr.textContent = String(soonCount);
 
   // Render active view
   const root = document.getElementById('view-root');
   if (store.activeView === 'overview') renderOverviewView(root, store);
   else if (store.activeView === 'plan') renderPlanView(root, store);
+  else if (store.activeView === 'optimize') renderOptimizePillarView(root, store);
+  else if (store.activeView === 'explore') renderExplorePillarView(root, store);
+  else if (store.activeView === 'action_center') renderActionCenterPillarView(root, store);
   else if (store.activeView === 'cashflow') renderCashFlowView(root, store);
   else if (store.activeView === 'roth') renderRothView(root, store);
   else if (store.activeView === 'withdrawals') renderWithdrawalsView(root, store);

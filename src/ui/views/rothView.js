@@ -6,34 +6,18 @@ import { captureAdvisorSnapshot, showChoiceAdvisor } from '../choiceAdvisor.js';
 export function renderRothView(root, store) {
   const plan = store.activePlan;
   const dm = store.dollarMode;
+  const isStreamlined = store.uxMode !== 'classic';
+  const isAdv = !isStreamlined || store.detailLevel === 'advanced';
   const demo = getDemoVideoForView('roth');
   const cmp = compareRothPolicies(plan);
   const funding = analyzeRothTaxFundingStrategies(plan, cmp);
   const activePol = plan.strategy.rothPolicy || 'none';
-  const activeRows = (cmp.policies.find((p) => p.id === activePol)?.rows || []).filter(
+  const activePolObj = cmp.policies.find((p) => p.id === activePol) || cmp.policies[0];
+  const activeRows = (activePolObj?.rows || []).filter(
     (r) => r.age >= Number(plan.strategy.rothStartAge) - 1 && r.age <= Number(plan.strategy.rothEndAge) + 2
   );
 
-  root.innerHTML = `
-    <div class="view-header">
-      <div>
-        <h1 class="view-title">Roth Conversion &amp; Tax Map</h1>
-        <p class="view-subtitle">Compare 7 multi-year Roth strategies (including the Pre-59½ Roth Conversion Ladder) to minimize lifetime taxes, avoid 2-year Medicare IRMAA cliffs, and maximize SECURE 2.0 heir wealth.</p>
-      </div>
-      <div class="btn-row">
-        <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
-        <button type="button" class="btn btn-primary" id="btn-apply-rec-roth">Apply Recommended (${esc(cmp.recommended.short)})</button>
-      </div>
-    </div>
-
-    <div class="card" data-help="card-roth-table">
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">7-Policy Multi-Year Roth Conversion Explorer <span class="hh-q">?</span></h2>
-          <p class="card-subtitle">All figures in Today's $ purchasing power so strategies compare apples to apples.</p>
-        </div>
-        <span class="badge badge-green">Recommended: ${esc(cmp.recommended.name)}</span>
-      </div>
+  const policyTableHtml = `
       <div class="table-wrap">
         <table class="data-table">
           <thead>
@@ -41,7 +25,7 @@ export function renderRothView(root, store) {
               <th>Conversion Strategy</th>
               <th class="num">Total Converted</th>
               <th class="num">Lifetime Taxes</th>
-              <th class="num">Total IRMAA</th>
+              <th class="num">${isStreamlined ? 'Medicare Surcharges' : 'Total IRMAA'}</th>
               <th class="num">Heir After-Tax Legacy</th>
               <th class="num">Net Gain vs. None</th>
               <th></th>
@@ -81,8 +65,117 @@ export function renderRothView(root, store) {
         <strong>Pre-59½ Roth Ladder &amp; 401(k) Rollover Rules:</strong>
         Withdraw Roth contributions (currently <strong>${Number(plan.accounts.rothBasisPct) || 40}%</strong> of Roth balance) + 5-year-seasoned conversions tax- &amp; penalty-free while converting Traditional IRA dollars to refill the pipeline (pay ordinary tax outside the IRA via Brokerage/Cash).
         <span class="muted-sm">Watch-outs: (1) Roll any <strong>Roth 401(k)</strong> into an established Roth IRA before drawing (Roth 401(k) pulls are pro-rated with earnings); (2) For <strong>Rule of 55</strong>, roll prior 401(k)s into your separating employer’s 401(k) first and confirm it won’t force an IRA lump sum.</span>
+      </div>`;
+
+  const cashStrategiesHtml = `
+      <h3 class="roth-sub-title">6 Strategies to Source Conversion Tax Cash While Minimizing Overall Taxes</h3>
+      <div class="roth-strategy-grid">
+        ${funding.strategies
+          .map(
+            (st) => `
+            <div class="roth-strat-card">
+              <div class="roth-strat-top">
+                <strong>${esc(st.name)}</strong>
+                <span class="badge badge-${st.badgeTone}">${esc(st.badge)}</span>
+              </div>
+              <div class="roth-strat-fit">${esc(st.fit)}</div>
+              <p class="roth-strat-body">${esc(st.how)}</p>
+              <div class="roth-strat-line roth-strat-pro"><span>✓ Tax Advantage:</span> ${esc(st.taxBenefit)}</div>
+              <div class="roth-strat-line roth-strat-con"><span>⚠ Watch-Out:</span> ${esc(st.watchOut)}</div>
+            </div>`
+          )
+          .join('')}
+      </div>`;
+
+  const auditTableHtml = `
+      <div class="table-wrap" style="max-height:360px;overflow-y:auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Year / Age</th>
+              <th class="num">MAGI</th>
+              <th class="num">Bracket Room</th>
+              <th class="num">${isStreamlined ? 'Medicare Room' : 'IRMAA Room'}</th>
+              <th class="num">ACA Room (&lt;65)</th>
+              <th>Binding Limiter</th>
+              <th class="num">Planned Conversion</th>
+              <th>${isStreamlined ? 'Medicare Tier' : 'IRMAA Tier'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${activeRows
+              .map((r) => {
+                const sc = (v) => displayFromNominal(v, r.inflFactor, dm);
+                const acaRoomVal = r.rothAudit?.acaRoom;
+                const acaRoomHtml =
+                  acaRoomVal != null
+                    ? acaRoomVal <= 0
+                      ? '<strong style="color:var(--red)">$0 (At/Over Cliff)</strong>'
+                      : esc(fmtMoney(sc(acaRoomVal)))
+                    : plan.strategy.acaCliffGuard
+                      ? `<span class="muted-sm">${r.age >= 65 ? 'N/A (65+)' : r.rothAudit?.limiter === 'Outside Window' ? 'Outside Window' : 'Not ACA Yr'}</span>`
+                      : '<span class="muted-sm">Guard OFF</span>';
+                return `
+                  <tr class="${r.irmaaTier > 0 ? 'row-warn' : ''}">
+                    <td><strong>${r.year}</strong> · Age ${r.age}</td>
+                    <td class="num">${esc(fmtMoney(sc(r.magi)))}</td>
+                    <td class="num">${esc(fmtMoney(sc(r.rothAudit?.bracketRoom || 0)))}</td>
+                    <td class="num">${r.rothAudit?.irmaaRoom != null ? esc(fmtMoney(sc(r.rothAudit.irmaaRoom))) : 'N/A (<63)'}</td>
+                    <td class="num">${acaRoomHtml}</td>
+                    <td><span class="badge">${esc(r.rothAudit?.limiter || '—')}</span></td>
+                    <td class="num"><strong style="color:var(--accent)">${esc(fmtMoney(sc(r.rothConversion)))}</strong></td>
+                    <td><span class="badge ${r.irmaaTier > 0 ? 'badge-amber' : 'badge-green'}">Tier ${r.irmaaTier}</span></td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>`;
+
+  root.innerHTML = `
+    <div class="view-header">
+      <div>
+        <h1 class="view-title">Roth Conversion &amp; Tax Map</h1>
+        <p class="view-subtitle">${
+          isStreamlined
+            ? 'Convert pre-tax IRAs into tax-free Roth during low-income years while guarding Pre-65 ACA subsidies and Medicare surcharges.'
+            : 'Compare 7 multi-year Roth strategies (including the Pre-59½ Roth Conversion Ladder) to minimize lifetime taxes, avoid 2-year Medicare IRMAA cliffs, and maximize SECURE 2.0 heir wealth.'
+        }</p>
+      </div>
+      <div class="btn-row">
+        <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
+        <button type="button" class="btn btn-primary" id="btn-apply-rec-roth">Apply Recommended (${esc(cmp.recommended.short)})</button>
       </div>
     </div>
+
+    ${
+      isStreamlined
+        ? `
+    <div class="card" data-help="card-roth-table">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Active Strategy &amp; Top Recommendation <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">Active: <strong>${esc(activePolObj.name)}</strong> (${esc(fmtCompact(activePolObj.totalConvertedReal))} converted · ${activePolObj.netGainVsNone >= 0 ? '+' : ''}${esc(fmtCompact(activePolObj.netGainVsNone))} vs. no conversions).</p>
+        </div>
+        <span class="badge badge-green">Recommended: ${esc(cmp.recommended.name)}</span>
+      </div>
+      <details class="ux-drawer" ${isAdv ? 'open' : ''}>
+        <summary>Compare All 7 Multi-Year Roth Policies (${cmp.policies.length} strategies · Best gain: +${esc(fmtCompact(Math.max(0, cmp.recommended.netGainVsNone)))})</summary>
+        <div class="ux-drawer-body">${policyTableHtml}</div>
+      </details>
+    </div>`
+        : `
+    <div class="card" data-help="card-roth-table">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">7-Policy Multi-Year Roth Conversion Explorer <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">All figures in Today's $ purchasing power so strategies compare apples to apples.</p>
+        </div>
+        <span class="badge badge-green">Recommended: ${esc(cmp.recommended.name)}</span>
+      </div>
+      ${policyTableHtml}
+    </div>`
+    }
 
     <div class="grid-2">
       <div class="card" data-help="card-roth-funding">
@@ -106,14 +199,14 @@ export function renderRothView(root, store) {
             </select>
           </div>
           <div class="field">
-            <label for="roth-irmaa-buf">IRMAA Cliff Safety Buffer ($)</label>
+            <label for="roth-irmaa-buf">${isStreamlined ? 'Medicare Surcharge Cushion ($)' : 'IRMAA Cliff Safety Buffer ($)'}</label>
             <input id="roth-irmaa-buf" type="number" step="500" min="0" max="25000" value="${plan.strategy.irmaaBuffer}" />
-            <span class="field-hint">Cushion below Tier 1/2 cliff for dividends &amp; year-end distributions.</span>
+            <span class="field-hint">Cushion below Tier 1/2 Medicare surcharge cliff for year-end dividends.</span>
           </div>
         </div>
         <label class="check-row" style="margin-top:10px">
           <input type="checkbox" id="roth-aca-guard" ${plan.strategy.acaCliffGuard ? 'checked' : ''} />
-          <span><strong>ACA 400% FPL Cliff Guard (Pre-65):</strong> Cap voluntary Roth conversions below 400% FPL (exact annual limits appear in <strong>ACA Room (&lt;65)</strong> below; does not restrict baseline income or spending draws).</span>
+          <span><strong>${isStreamlined ? 'Protect Pre-65 Health Subsidies (ACA 400% FPL)' : 'ACA 400% FPL Cliff Guard (Pre-65)'}:</strong> Cap voluntary Roth conversions below 400% FPL (exact annual limits appear in <strong>ACA Room (&lt;65)</strong> below; does not restrict baseline income or spending draws).</span>
         </label>
       </div>
 
@@ -129,16 +222,16 @@ export function renderRothView(root, store) {
           <div class="field"><label>End Age</label><input id="roth-end" type="number" min="50" max="85" value="${plan.strategy.rothEndAge}" /></div>
           <div class="field"><label>Annual QCD @ 70½+ ($)</label><input id="roth-qcd" type="number" min="0" max="111000" step="1000" value="${plan.strategy.qcdAnnual}" /></div>
         </div>
-        <p class="muted-sm" style="margin-top:10px">Qualified Charitable Distributions (QCDs) transfer directly from Pre-Tax IRAs to 501(c)(3) charities starting at age 70½, satisfying RMDs with zero AGI or IRMAA impact.</p>
+        <p class="muted-sm" style="margin-top:10px">Qualified Charitable Distributions (QCDs) transfer directly from Pre-Tax IRAs to 501(c)(3) charities starting at age 70½, satisfying RMDs with zero AGI or Medicare surcharge impact.</p>
       </div>
     </div>
 
     <div class="card" data-help="card-roth-cash-strategies">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Funding Roth Conversions: Cash-Sourcing Waterfall &amp; Tax-Minimizing Strategies <span class="hh-q">?</span></h2>
+          <h2 class="card-title">Funding Roth Conversions: Cash-Sourcing Waterfall <span class="hh-q">?</span></h2>
           <p class="card-subtitle">
-            How to raise cash for your estimated conversion tax bill on <strong>${esc(funding.policyName)}</strong> (${esc(funding.windowLabel)}${funding.isFallbackToRec ? ' · previewing Recommended policy' : ''}) without triggering unnecessary capital gains, NIIT, or IRMAA cliffs.
+            How to raise cash for your estimated conversion tax bill on <strong>${esc(funding.policyName)}</strong> (${esc(funding.windowLabel)}${funding.isFallbackToRec ? ' · previewing Recommended policy' : ''}) without unnecessary capital gains or Medicare cliffs.
           </p>
         </div>
         <span class="badge ${funding.fundingGapReal === 0 ? 'badge-green' : 'badge-amber'}">
@@ -198,76 +291,31 @@ export function renderRothView(root, store) {
         </table>
       </div>
 
-      <h3 class="roth-sub-title">6 Strategies to Source Conversion Tax Cash While Minimizing Overall Taxes</h3>
-      <div class="roth-strategy-grid">
-        ${funding.strategies
-          .map(
-            (st) => `
-            <div class="roth-strat-card">
-              <div class="roth-strat-top">
-                <strong>${esc(st.name)}</strong>
-                <span class="badge badge-${st.badgeTone}">${esc(st.badge)}</span>
-              </div>
-              <div class="roth-strat-fit">${esc(st.fit)}</div>
-              <p class="roth-strat-body">${esc(st.how)}</p>
-              <div class="roth-strat-line roth-strat-pro"><span>✓ Tax Advantage:</span> ${esc(st.taxBenefit)}</div>
-              <div class="roth-strat-line roth-strat-con"><span>⚠ Watch-Out:</span> ${esc(st.watchOut)}</div>
-            </div>`
-          )
-          .join('')}
-      </div>
+      ${
+        isStreamlined
+          ? `<details class="ux-drawer" ${isAdv ? 'open' : ''}>
+              <summary>Explore 6 Tax-Minimizing Ways to Raise Conversion Cash</summary>
+              <div class="ux-drawer-body">${cashStrategiesHtml}</div>
+            </details>`
+          : cashStrategiesHtml
+      }
     </div>
 
     <div class="card" data-help="card-roth-audit">
       <div class="card-header">
         <div>
           <h2 class="card-title">Year-by-Year Headroom Audit <span class="hh-q">?</span></h2>
-          <p class="card-subtitle">Step 1: Taxable SS + Baseline Income → Step 2: Bracket Room → Step 3: 2-Year IRMAA Cliff Limit${plan.strategy.acaCliffGuard ? ' → Step 4: Pre-65 ACA 400% FPL Cap' : ''}.</p>
+          <p class="card-subtitle">Step 1: Taxable SS + Baseline Income → Step 2: Bracket Room → Step 3: 2-Year Medicare Surcharge Limit${plan.strategy.acaCliffGuard ? ' → Step 4: Pre-65 ACA 400% FPL Cap' : ''}.</p>
         </div>
       </div>
-      <div class="table-wrap" style="max-height:360px;overflow-y:auto">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Year / Age</th>
-              <th class="num">MAGI</th>
-              <th class="num">Bracket Room</th>
-              <th class="num">IRMAA Room</th>
-              <th class="num">ACA Room (&lt;65)</th>
-              <th>Binding Limiter</th>
-              <th class="num">Planned Conversion</th>
-              <th>IRMAA Tier</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${activeRows
-              .map((r) => {
-                const sc = (v) => displayFromNominal(v, r.inflFactor, dm);
-                const acaRoomVal = r.rothAudit?.acaRoom;
-                const acaRoomHtml =
-                  acaRoomVal != null
-                    ? acaRoomVal <= 0
-                      ? '<strong style="color:var(--red)">$0 (At/Over Cliff)</strong>'
-                      : esc(fmtMoney(sc(acaRoomVal)))
-                    : plan.strategy.acaCliffGuard
-                      ? `<span class="muted-sm">${r.age >= 65 ? 'N/A (65+)' : r.rothAudit?.limiter === 'Outside Window' ? 'Outside Window' : 'Not ACA Yr'}</span>`
-                      : '<span class="muted-sm">Guard OFF</span>';
-                return `
-                  <tr class="${r.irmaaTier > 0 ? 'row-warn' : ''}">
-                    <td><strong>${r.year}</strong> · Age ${r.age}</td>
-                    <td class="num">${esc(fmtMoney(sc(r.magi)))}</td>
-                    <td class="num">${esc(fmtMoney(sc(r.rothAudit?.bracketRoom || 0)))}</td>
-                    <td class="num">${r.rothAudit?.irmaaRoom != null ? esc(fmtMoney(sc(r.rothAudit.irmaaRoom))) : 'N/A (<63)'}</td>
-                    <td class="num">${acaRoomHtml}</td>
-                    <td><span class="badge">${esc(r.rothAudit?.limiter || '—')}</span></td>
-                    <td class="num"><strong style="color:var(--accent)">${esc(fmtMoney(sc(r.rothConversion)))}</strong></td>
-                    <td><span class="badge ${r.irmaaTier > 0 ? 'badge-amber' : 'badge-green'}">Tier ${r.irmaaTier}</span></td>
-                  </tr>`;
-              })
-              .join('')}
-          </tbody>
-        </table>
-      </div>
+      ${
+        isStreamlined
+          ? `<details class="ux-drawer" ${isAdv ? 'open' : ''}>
+              <summary>Inspect Year-by-Year Bracket, Medicare Surcharge &amp; ACA Headroom (${activeRows.length} yrs)</summary>
+              <div class="ux-drawer-body">${auditTableHtml}</div>
+            </details>`
+          : auditTableHtml
+      }
     </div>
   `;
 

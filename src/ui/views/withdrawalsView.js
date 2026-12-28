@@ -51,15 +51,48 @@ export function renderWithdrawalsView(root, store) {
   const targetPct = rbgCfg.targetSuccess;
   const upperPct = rbgCfg.upperSuccess;
 
+  const isStreamlined = store.uxMode !== 'classic';
+  const showAll = !isStreamlined || store.detailLevel === 'advanced';
+  const subTab = store.activeWithdrawalsTab || 'guardrails';
+  const showGuardrails = showAll || subTab === 'guardrails';
+  const showDrawdown = showAll || subTab === 'drawdown';
+  const showSsMix = showAll || subTab === 'ss_mix';
+
+  const wdSubTabs = [
+    { id: 'guardrails', label: '1. Spending & Guardrails' },
+    { id: 'drawdown', label: '2. Where to Draw First' },
+    { id: 'ss_mix', label: '3. Mix & Social Security' },
+  ];
+
   root.innerHTML = `
     <div class="view-header">
       <div>
-        <h1 class="view-title">Withdrawals, Guardrails &amp; Portfolio Mix</h1>
-        <p class="view-subtitle">Decoupled 3-layer strategy: pick <strong>Where</strong> to draw (tax order), <strong>How Much</strong> to spend (Risk-Based Guardrails), and <strong>How</strong> to shield downturns (Bond Tent &amp; 3-Bucket Cash Buffer).</p>
+        <h1 class="view-title">${isStreamlined ? 'Withdrawals &amp; Social Security' : 'Withdrawals, Guardrails &amp; Portfolio Mix'}</h1>
+        <p class="view-subtitle">${
+          isStreamlined
+            ? 'Decide how much you can safely spend, which accounts to draw from first, and when to claim Social Security.'
+            : 'Decoupled 3-layer strategy: pick <strong>Where</strong> to draw (tax order), <strong>How Much</strong> to spend (Risk-Based Guardrails), and <strong>How</strong> to shield downturns (Bond Tent &amp; 3-Bucket Cash Buffer).'
+        }</p>
       </div>
       <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
     </div>
 
+    ${
+      !showAll
+        ? `
+      <div class="tab-bar" role="tablist" aria-label="Withdrawal strategy sections" style="margin-bottom:16px">
+        ${wdSubTabs
+          .map(
+            (t) => `<button type="button" role="tab" class="tab-btn ${subTab === t.id ? 'active' : ''}" data-wd-subtab="${t.id}" aria-selected="${subTab === t.id}">${esc(t.label)}</button>`
+          )
+          .join('')}
+      </div>`
+        : ''
+    }
+
+    ${
+      showGuardrails
+        ? `
     <!-- LAYER 3: DYNAMIC SPENDING POLICY & FLAGSHIP RISK-BASED GUARDRAILS -->
     <div class="card" data-help="card-spending-policy">
       <div class="card-header">
@@ -217,13 +250,18 @@ export function renderWithdrawalsView(root, store) {
       </div>`
           : ''
       }
-    </div>
+    </div>`
+        : ''
+    }
 
+    ${
+      showDrawdown
+        ? `
     <!-- LAYER 1: ACCOUNT DRAWDOWN ORDER (TAX SEQUENCING) -->
     <div class="card" data-help="card-wd-compare">
       <div class="card-header">
         <div>
-          <h2 class="card-title">2. Account Drawdown Order (Tax Sequencing) <span class="badge badge-blue" style="margin-left:6px">WHERE to Pull From</span> <span class="hh-q">?</span></h2>
+          <h2 class="card-title">${isStreamlined ? '2. Where to Withdraw First (Account Drawdown Order)' : '2. Account Drawdown Order (Tax Sequencing)'} <span class="badge badge-blue" style="margin-left:6px">WHERE to Pull From</span> <span class="hh-q">?</span></h2>
           <p class="card-subtitle">Choose which tax bucket to draw from first. Works independently alongside any Spending Policy and 3-Bucket Cash Buffer.</p>
         </div>
         <span class="badge badge-blue">Active: ${esc(DRAWDOWN_ORDERS.find((d) => d.id === wdCfg.drawdownOrder)?.name || wdCfg.drawdownOrder)}</span>
@@ -300,8 +338,13 @@ export function renderWithdrawalsView(root, store) {
       <div class="form-grid-4" style="margin-top:8px">
         <div class="field"><label>Bond Tent Extra Bonds (%)</label><input id="wm-tent" type="number" min="0" max="30" step="5" value="${plan.portfolio.bondTentExtraBondsPct}" /></div>
       </div>
-    </div>
+    </div>`
+        : ''
+    }
 
+    ${
+      showSsMix
+        ? `
     <!-- ASSET LOCATION ADVISOR -->
     <div class="card" data-help="card-asset-loc">
       <div class="card-header">
@@ -428,8 +471,21 @@ export function renderWithdrawalsView(root, store) {
         </table>
       </div>`;
       })()}
-    </div>
+    </div>`
+        : ''
+    }
   `;
+
+  root.querySelectorAll('[data-wd-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-wd-subtab');
+      if (store.setActiveWithdrawalsTab) store.setActiveWithdrawalsTab(next);
+      else {
+        store.activeWithdrawalsTab = next;
+        store.emit();
+      }
+    });
+  });
 
   // Wire Layer 3: Dynamic Spending Policy cards
   root.querySelectorAll('[data-pick-spending]').forEach((btn) => {

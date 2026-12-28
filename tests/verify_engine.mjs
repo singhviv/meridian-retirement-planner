@@ -737,4 +737,20 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.ok(md.includes('**Total Portfolio**') && md.includes(`**Total (${bp.roth.schedule.length} yrs)**`) && md.includes('**Total (1 Property)**'), 'buildBlueprintMarkdown includes Totals rows');
 }
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (23/23 suites)');
+// =====================================================================
+// 24. Streamlined UX Assistant Guide & Search Routing
+// =====================================================================
+{
+  const { searchOverviewAssistant } = await import('../src/engine/assistantGuide.js');
+  const p = createDemoPlan();
+  const rWiz = searchOverviewAssistant('quick setup wizard', p, { successRate: 92, trials: 500 });
+  assert.equal(rWiz.primary?.view, 'plan', 'Quick setup wizard routes to My Plan');
+
+  const rClassic = searchOverviewAssistant('revert classic ui', p, { successRate: 92, trials: 500 });
+  assert.equal(rClassic.primary?.id, 'wf-getting-started', 'Classic UI revert query matches onboarding/layout guide');
+
+  const rRbg = searchOverviewAssistant('risk-based guardrails', p, { successRate: 92, trials: 500 });
+  assert.equal(rRbg.primary?.view, 'withdrawals', 'Risk-based guardrails query routes to withdrawals view');
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (24/24 suites)');

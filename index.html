@@ -97,54 +97,77 @@
       </div>
 
       <nav class="sidebar-nav" id="sidebar-nav">
-        <div class="nav-group-label">PLAN &amp; FORECAST</div>
-        <button class="nav-item active" data-view="overview" data-help="nav-overview" type="button">
-          <span class="nav-icon">◎</span><span>Overview</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="plan" data-help="nav-plan" type="button">
-          <span class="nav-icon">✎</span><span>Your Plan</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="cashflow" data-help="nav-cashflow" type="button">
-          <span class="nav-icon">⇄</span><span>Cash Flow &amp; Taxes</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="assumptions" data-help="nav-assumptions" type="button">
-          <span class="nav-icon">⚙</span><span>Assumptions &amp; Model</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
+        <div class="nav-group nav-group-streamlined">
+          <div class="nav-group-label">WORKSPACE</div>
+          <button class="nav-item active" data-view="overview" data-help="nav-overview" type="button">
+            <span class="nav-icon">◎</span><span>Overview</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="plan" data-help="nav-plan" type="button">
+            <span class="nav-icon">✎</span><span>My Plan</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="optimize" data-help="nav-roth" type="button">
+            <span class="nav-icon">✦</span><span>Optimize</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="explore" data-help="nav-cashflow" type="button">
+            <span class="nav-icon">⚡</span><span>Explore &amp; Stress</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="action_center" data-help="nav-action" type="button">
+            <span class="nav-icon">☑</span><span>Action Center</span>
+            <span class="nav-badge" id="nav-alerts-badge-streamlined">0</span>
+            <span class="hh-q" aria-hidden="true">?</span>
+          </button>
+        </div>
 
-        <div class="nav-group-label">OPTIMIZERS</div>
-        <button class="nav-item" data-view="roth" data-help="nav-roth" type="button">
-          <span class="nav-icon">◆</span><span>Roth &amp; Tax Map</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="withdrawals" data-help="nav-withdrawals" type="button">
-          <span class="nav-icon">◩</span><span>Withdrawals &amp; Mix</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="medicare" data-help="nav-medicare" type="button">
-          <span class="nav-icon">✚</span><span>Medicare &amp; LTC</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="insights" data-help="nav-insights" type="button">
-          <span class="nav-icon">✦</span><span>Insights &amp; Optimizer</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
+        <div class="nav-group nav-group-classic">
+          <div class="nav-group-label">PLAN &amp; FORECAST</div>
+          <button class="nav-item active" data-view="overview" data-help="nav-overview" type="button">
+            <span class="nav-icon">◎</span><span>Overview</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="plan" data-help="nav-plan" type="button">
+            <span class="nav-icon">✎</span><span>Your Plan</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="cashflow" data-help="nav-cashflow" type="button">
+            <span class="nav-icon">⇄</span><span>Cash Flow &amp; Taxes</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="assumptions" data-help="nav-assumptions" type="button">
+            <span class="nav-icon">⚙</span><span>Assumptions &amp; Model</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
 
-        <div class="nav-group-label">ACTION &amp; SCENARIOS</div>
-        <button class="nav-item" data-view="action" data-help="nav-action" type="button">
-          <span class="nav-icon">☑</span><span>Action Plan</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="alerts" data-help="nav-alerts" type="button">
-          <span class="nav-icon">◷</span><span>Alerts &amp; Dates</span>
-          <span class="nav-badge" id="nav-alerts-badge">0</span>
-          <span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="scenarios" data-help="nav-scenarios" type="button">
-          <span class="nav-icon">⊞</span><span>Scenarios</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
-        <button class="nav-item" data-view="stress" data-help="nav-stress" type="button">
-          <span class="nav-icon">⚡</span><span>Stress Test Lab</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
+          <div class="nav-group-label">OPTIMIZERS</div>
+          <button class="nav-item" data-view="roth" data-help="nav-roth" type="button">
+            <span class="nav-icon">◆</span><span>Roth &amp; Tax Map</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="withdrawals" data-help="nav-withdrawals" type="button">
+            <span class="nav-icon">◩</span><span>Withdrawals &amp; Mix</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="medicare" data-help="nav-medicare" type="button">
+            <span class="nav-icon">✚</span><span>Medicare &amp; LTC</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="insights" data-help="nav-insights" type="button">
+            <span class="nav-icon">✦</span><span>Insights &amp; Optimizer</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
 
-        <div class="nav-group-label">LEARN &amp; GUIDED GOALS</div>
-        <button class="nav-item" data-view="demos" data-help="nav-demos" data-no-calc type="button">
-          <span class="nav-icon">🎯</span><span>Guided Demos</span><span class="hh-q" aria-hidden="true">?</span>
-        </button>
+          <div class="nav-group-label">ACTION &amp; SCENARIOS</div>
+          <button class="nav-item" data-view="action" data-help="nav-action" type="button">
+            <span class="nav-icon">☑</span><span>Action Plan</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="alerts" data-help="nav-alerts" type="button">
+            <span class="nav-icon">◷</span><span>Alerts &amp; Dates</span>
+            <span class="nav-badge" id="nav-alerts-badge">0</span>
+            <span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="scenarios" data-help="nav-scenarios" type="button">
+            <span class="nav-icon">⊞</span><span>Scenarios</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+          <button class="nav-item" data-view="stress" data-help="nav-stress" type="button">
+            <span class="nav-icon">⚡</span><span>Stress Test Lab</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+
+          <div class="nav-group-label">LEARN &amp; GUIDED GOALS</div>
+          <button class="nav-item" data-view="demos" data-help="nav-demos" data-no-calc type="button">
+            <span class="nav-icon">🎯</span><span>Guided Demos</span><span class="hh-q" aria-hidden="true">?</span>
+          </button>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
@@ -156,8 +179,8 @@
           <button type="button" class="link-btn" id="sidebar-saveload">Save / Load</button>
           <button type="button" class="link-btn" id="sidebar-signout">Sign Out</button>
         </div>
-        <div style="margin-top:8px">
-          
+        <div class="sidebar-footer-links" style="margin-top:6px">
+          <button type="button" class="link-btn" id="sidebar-toggle-ux" title="Switch between Streamlined 5-Pillar UX and Classic 13-Tab Layout">Switch to Classic UI</button>
         </div>
       </div>
     </aside>
@@ -169,31 +192,66 @@
           
           <span id="role-pill" class="badge badge-blue" hidden></span>
           <span id="demo-pill" class="badge badge-amber" hidden>Demo Household</span>
+          <span id="save-status" class="save-pill" data-help="topbar-save" data-no-calc>Auto-saved</span>
         </div>
 
         <div class="topbar-right">
-          <span id="save-status" class="save-pill" data-help="topbar-save" data-no-calc>Auto-saved</span>
+          <button type="button" id="btn-cmd-search" class="cmd-search-btn ux-streamlined-only" title="Search anything, ask a question, or press ⌘K / /" data-no-calc>
+            <span aria-hidden="true">🔍</span>
+            <span class="cmd-search-txt">Ask or jump…</span>
+            <kbd class="cmd-kbd">⌘K</kbd>
+          </button>
 
           <div class="segmented" role="group" aria-label="Dollar display mode" data-help="topbar-dollars">
             <button type="button" class="seg-btn active" data-dollar="today">Today's $</button>
             <button type="button" class="seg-btn" data-dollar="future">Future $</button>
           </div>
 
-          <button type="button" id="btn-hover-help" class="btn btn-sm btn-ghost hover-help-toggle" data-help="topbar-hoverhelp" data-no-calc title="Toggle 5-Layer Hover Help (?)">
+          <button type="button" id="btn-hover-help" class="btn btn-sm btn-ghost hover-help-toggle ux-classic-only" data-help="topbar-hoverhelp" data-no-calc title="Toggle 5-Layer Hover Help (?)">
             <span class="hh-bulb" aria-hidden="true">💡</span>
             <span id="hover-help-label" class="desktop-lbl">Hover Help: OFF</span>
             <span class="mobile-lbl">Help</span>
           </button>
 
-          <button type="button" id="btn-calc-help" class="btn btn-sm btn-ghost calc-help-toggle" data-help="topbar-calchelp" data-no-calc title="Toggle Calculation Help (c) — inspect formulas, rationale &amp; assumptions">
+          <button type="button" id="btn-calc-help" class="btn btn-sm btn-ghost calc-help-toggle ux-classic-only" data-help="topbar-calchelp" data-no-calc title="Toggle Calculation Help (c) — inspect formulas, rationale &amp; assumptions">
             <span class="hh-bulb" aria-hidden="true">🧮</span>
             <span id="calc-help-label" class="desktop-lbl">Calculation Help: OFF</span>
             <span class="mobile-lbl">fx</span>
           </button>
 
-          <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary" data-help="topbar-backup" data-no-calc>Save / Load</button>
-          <button type="button" id="btn-snapshot" class="btn btn-sm btn-secondary" data-help="topbar-snapshot">Snapshot</button>
-          <button type="button" id="btn-blueprint" class="btn btn-sm btn-primary" data-help="topbar-blueprint" title="Generate step-by-step Execution Blueprint (PDF / Google Doc)">Action Plan</button>
+          <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary ux-classic-only" data-help="topbar-backup" data-no-calc>Save / Load</button>
+          <button type="button" id="btn-snapshot" class="btn btn-sm btn-secondary ux-classic-only" data-help="topbar-snapshot">Snapshot</button>
+
+          <div class="topbar-menu-wrap ux-streamlined-only" id="help-menu-wrap">
+            <button type="button" id="btn-help-menu" class="btn btn-sm btn-ghost" aria-expanded="false" data-no-calc title="Help modes, video guides &amp; UI layout switch">
+              <span aria-hidden="true">💡</span><span class="desktop-lbl">Help</span><span aria-hidden="true"> ▾</span>
+            </button>
+            <div id="help-menu-popover" class="topbar-popover" hidden>
+              <button type="button" class="popover-item" id="menu-hover-help"><span>💡 Field Hover Help (?)</span><span class="popover-state" id="menu-hh-state">OFF</span></button>
+              <button type="button" class="popover-item" id="menu-calc-help"><span>🧮 Formula Inspector (fx)</span><span class="popover-state" id="menu-ch-state">OFF</span></button>
+              <button type="button" class="popover-item" id="menu-choice-advisor"><span>⚖️ What-If Trade-Off Tips</span><span class="popover-state" id="menu-ca-state">ON</span></button>
+              <button type="button" class="popover-item" id="menu-watch-demo"><span>▶ Watch Current Page Demo</span></button>
+              <div class="popover-sep"></div>
+              <button type="button" class="popover-item" id="menu-quick-wizard"><span>⚡ 3-Min Quick Setup Wizard</span></button>
+              <button type="button" class="popover-item" id="menu-toggle-ux"><span>↺ Revert to Classic 13-Tab UI</span></button>
+            </div>
+          </div>
+
+          <div class="topbar-menu-wrap ux-streamlined-only" id="export-menu-wrap">
+            <button type="button" id="btn-export-menu" class="btn btn-sm btn-secondary" aria-expanded="false" data-no-calc title="Export PDF, Google Doc, Summary or Backup">
+              <span class="desktop-lbl">Export ▾</span><span class="mobile-lbl">📤</span>
+            </button>
+            <div id="export-menu-popover" class="topbar-popover" hidden>
+              <button type="button" class="popover-item" id="menu-open-blueprint"><span>📋 Full Blueprint (PDF / Google Doc)</span></button>
+              <button type="button" class="popover-item" id="menu-open-snapshot"><span>⎙ 1-Page Executive Summary</span></button>
+              <button type="button" class="popover-item" id="menu-open-saveload"><span>↓ Save / Load JSON Backup</span></button>
+            </div>
+          </div>
+
+          <button type="button" id="btn-blueprint" class="btn btn-sm btn-primary" data-help="topbar-blueprint" title="Generate step-by-step Execution Blueprint (PDF / Google Doc)">
+            <span class="ux-streamlined-only">Full Blueprint</span>
+            <span class="ux-classic-only">Action Plan</span>
+          </button>
           <button type="button" id="btn-theme" class="btn btn-sm btn-icon" data-help="topbar-theme" data-no-calc aria-label="Toggle color theme" title="Toggle light/dark mode">◐</button>
         </div>
       </header>
@@ -223,10 +281,10 @@
 
       <div id="demo-banner" class="demo-banner" hidden>
         <div class="demo-banner-text">
-          <strong>Exploring Sample Household (Alex &amp; Maya):</strong> All projections, Roth conversions, and milestones are live with realistic numbers. Edit any input or start fresh anytime.
+          <strong>Exploring Sample Household (Alex &amp; Maya):</strong> All projections, Roth conversions, and milestones are live with realistic numbers. Launch the 3-min Quick Setup Wizard or start fresh anytime.
         </div>
         <div class="demo-banner-actions">
-          <button type="button" class="btn btn-sm btn-primary" id="btn-enter-my-numbers">Enter My Numbers</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-enter-my-numbers">⚡ Quick Setup (3 Min)</button>
           <button type="button" class="btn btn-sm btn-secondary" id="btn-start-blank">Start Blank</button>
           <button type="button" class="btn btn-sm btn-secondary" id="btn-demo-ios-install" hidden>📱 Install iPhone App</button>
           <button type="button" class="btn-close-banner" id="btn-dismiss-demo" aria-label="Dismiss banner">×</button>
@@ -241,9 +299,11 @@
     <!-- Mobile iOS Bottom Tab Bar -->
     <nav class="mobile-tabbar" aria-label="Mobile Navigation" id="mobile-tabbar">
       <button class="m-tab active" data-view="overview" type="button"><span>◎</span><small>Overview</small></button>
-      <button class="m-tab" data-view="plan" type="button"><span>✎</span><small>Plan</small></button>
-      <button class="m-tab" data-view="cashflow" type="button"><span>⇄</span><small>Cash Flow</small></button>
-      <button class="m-tab" data-view="roth" type="button"><span>◆</span><small>Roth</small></button>
+      <button class="m-tab" data-view="plan" type="button"><span>✎</span><small>My Plan</small></button>
+      <button class="m-tab ux-streamlined-only" data-view="optimize" type="button"><span>✦</span><small>Optimize</small></button>
+      <button class="m-tab ux-streamlined-only" data-view="explore" type="button"><span>⚡</span><small>Explore</small></button>
+      <button class="m-tab ux-classic-only" data-view="cashflow" type="button"><span>⇄</span><small>Cash Flow</small></button>
+      <button class="m-tab ux-classic-only" data-view="roth" type="button"><span>◆</span><small>Roth</small></button>
       <button class="m-tab" id="btn-mobile-more" type="button"><span>☰</span><small>More</small></button>
     </nav>
   </div>
@@ -255,13 +315,19 @@
       <div class="modal-header">
         <div>
           <h2>Meridian Menu</h2>
-          <p class="muted-sm">All 12 workspaces &amp; iPhone tools</p>
+          <p class="muted-sm">Workspaces, tools &amp; layout options</p>
         </div>
         <button type="button" class="btn btn-sm btn-secondary" data-close-modal="mobile-drawer">Close</button>
       </div>
       <div class="mobile-sheet-scroll">
         <div class="mobile-sheet-label">WORKSPACES</div>
-        <div class="mobile-more-grid mobile-more-2col">
+        <div class="mobile-more-grid mobile-more-2col ux-streamlined-only">
+          <button class="btn btn-secondary" data-mobile-view="action_center" type="button">☑ Action Center <span class="nav-badge" id="mobile-alerts-badge-streamlined">0</span></button>
+          <button class="btn btn-secondary" data-mobile-view="demos" type="button">🎯 Guided Demos</button>
+          <button class="btn btn-secondary" data-mobile-view="stress" type="button">⚡ Stress Test Lab</button>
+          <button class="btn btn-secondary" data-mobile-view="scenarios" type="button">⊞ Scenarios</button>
+        </div>
+        <div class="mobile-more-grid mobile-more-2col ux-classic-only">
           <button class="btn btn-secondary" data-mobile-view="assumptions" type="button">⚙ Assumptions</button>
           <button class="btn btn-secondary" data-mobile-view="withdrawals" type="button">◩ Withdrawals</button>
           <button class="btn btn-secondary" data-mobile-view="medicare" type="button">✚ Medicare &amp; LTC</button>
@@ -275,11 +341,13 @@
 
         <div class="mobile-sheet-label">IPHONE APP &amp; TOOLS</div>
         <div class="mobile-more-grid">
+          <button class="btn btn-primary" id="mobile-blueprint" type="button">📋 Full Execution Blueprint (PDF / Doc)</button>
+          <button class="btn btn-secondary" id="mobile-quick-wizard" type="button">⚡ 3-Min Quick Setup Wizard</button>
           <button class="btn btn-primary" id="mobile-install-ios" type="button">📱 Install iPhone Demo App</button>
           <button class="btn btn-secondary" id="mobile-toggle-help" type="button">💡 Toggle Hover Help</button>
           <button class="btn btn-secondary" id="mobile-toggle-calc-help" type="button">🧮 Toggle Calculation Help (fx)</button>
-          <button class="btn btn-primary" id="mobile-blueprint" type="button">📋 Action Plan Blueprint (PDF / Doc)</button>
-          <button class="btn btn-secondary" id="mobile-snapshot" type="button">⎙ 1-Page Snapshot / Print PDF</button>
+          <button class="btn btn-secondary" id="mobile-toggle-ux" type="button">↺ Switch to Classic 13-Tab UI</button>
+          <button class="btn btn-secondary" id="mobile-snapshot" type="button">⎙ 1-Page Summary / Print PDF</button>
           <button class="btn btn-secondary" id="mobile-backup" type="button">↓ Save / Load JSON Backup</button>
           <button class="btn btn-secondary" id="mobile-signout" type="button">Sign Out</button>
         </div>
@@ -333,6 +401,21 @@
           </ul>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 4-Step Quick Setup Wizard Modal -->
+  <div id="wizard-modal" class="modal-backdrop mobile-sheet-backdrop" hidden>
+    <div class="modal-card modal-lg mobile-sheet-card">
+      <div class="mobile-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h2 class="serif-title">⚡ 3-Minute Quick Plan Setup</h2>
+          <p class="muted-sm">Enter ~12 essential inputs to see your live forecast — fine-tune advanced details anytime.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" data-close-modal="wizard-modal">Close</button>
+      </div>
+      <div id="wizard-body" class="mobile-sheet-scroll"></div>
     </div>
   </div>
 

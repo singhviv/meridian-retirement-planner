@@ -78,10 +78,25 @@ export class MeridianStore {
     }
     this.activeView = 'overview';
     this.activePlanTab = 'household';
+    this.activeOptimizeTab = 'roth';
+    this.activeExploreTab = 'cashflow';
+    this.activeActionTab = 'todo';
+    this.activeWithdrawalsTab = 'guardrails';
     this.activeDemoTab = 'goals';
     this.selectedGoalKey = 'goal_heir_legacy';
     this.fanChartMode = 'spendable';
     this.demoBannerDismissed = false;
+    this.whatIfDraftPlan = null;
+    try {
+      this.uxMode = localStorage.getItem('meridian_ux_mode_v1') === 'classic' ? 'classic' : 'streamlined';
+      this.detailLevel = localStorage.getItem('meridian_detail_level_v1') === 'advanced' ? 'advanced' : 'simple';
+    } catch {
+      this.uxMode = 'streamlined';
+      this.detailLevel = 'simple';
+    }
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.ux = this.uxMode;
+    }
     this.saveState = 'synced'; // 'synced' | 'unsaved' | 'saving' | 'recovered' | 'error'
     this.saveError = null;
     this.lastSavedAt = null;
@@ -413,6 +428,9 @@ export class MeridianStore {
     writeJsonStorage(key, {
       activeView: this.activeView,
       activePlanTab: this.activePlanTab,
+      activeOptimizeTab: this.activeOptimizeTab,
+      activeExploreTab: this.activeExploreTab,
+      activeActionTab: this.activeActionTab,
       activePlanId: this.activePlanId,
     });
   }
@@ -424,17 +442,21 @@ export class MeridianStore {
     const saved = readJsonStorage(key, null);
     if (!saved) return;
     const validViews = new Set([
-      'overview', 'plan', 'cashflow', 'roth', 'withdrawals',
-      'medicare', 'alerts', 'scenarios', 'demos', 'accounts',
+      'overview', 'plan', 'optimize', 'explore', 'action_center',
+      'cashflow', 'assumptions', 'roth', 'withdrawals',
+      'medicare', 'insights', 'action', 'alerts', 'scenarios', 'stress', 'demos', 'accounts',
     ]);
-    const validTabs = new Set(['household', 'income', 'expenses', 'accounts', 'realestate']);
-    if (saved.activeView && validViews.has(saved.activeView)) {
-      if (saved.activeView !== 'accounts' || this.isOwner) {
-        this.activeView = saved.activeView;
-      }
-    }
+    const validTabs = new Set(['household', 'income', 'expenses', 'accounts', 'realestate', 'assumptions']);
+    if (saved.activeOptimizeTab) this.activeOptimizeTab = saved.activeOptimizeTab;
+    if (saved.activeExploreTab) this.activeExploreTab = saved.activeExploreTab;
+    if (saved.activeActionTab) this.activeActionTab = saved.activeActionTab;
     if (saved.activePlanTab && validTabs.has(saved.activePlanTab)) {
       this.activePlanTab = saved.activePlanTab;
+    }
+    if (saved.activeView && validViews.has(saved.activeView)) {
+      if (saved.activeView !== 'accounts' || this.isOwner) {
+        this._applyRouteForUxMode(saved.activeView);
+      }
     }
     if (saved.activePlanId) {
       this.activePlanId = saved.activePlanId;
@@ -749,10 +771,68 @@ export class MeridianStore {
     this.emit();
   }
 
+  _applyRouteForUxMode(view) {
+    if (this.uxMode === 'classic') {
+      if (view === 'optimize') {
+        this.activeView = this.activeOptimizeTab || 'roth';
+      } else if (view === 'explore') {
+        this.activeView = this.activeExploreTab || 'cashflow';
+      } else if (view === 'action_center') {
+        this.activeView = this.activeActionTab === 'todo' ? 'action' : this.activeActionTab || 'action';
+      } else if (view === 'plan' && this.activePlanTab === 'assumptions') {
+        this.activePlanTab = 'household';
+        this.activeView = 'assumptions';
+      } else {
+        this.activeView = view;
+      }
+      return;
+    }
+    if (['roth', 'withdrawals', 'medicare', 'insights'].includes(view)) {
+      this.activeOptimizeTab = view;
+      this.activeView = 'optimize';
+    } else if (['cashflow', 'stress', 'scenarios'].includes(view)) {
+      this.activeExploreTab = view;
+      this.activeView = 'explore';
+    } else if (['action', 'alerts', 'demos'].includes(view)) {
+      this.activeActionTab = view === 'action' ? 'todo' : view;
+      this.activeView = 'action_center';
+    } else if (view === 'assumptions') {
+      this.activePlanTab = 'assumptions';
+      this.activeView = 'plan';
+    } else {
+      this.activeView = view;
+    }
+  }
+
+  setUxMode(mode) {
+    const next = mode === 'classic' ? 'classic' : 'streamlined';
+    if (next === this.uxMode) return;
+    this.uxMode = next;
+    try {
+      localStorage.setItem('meridian_ux_mode_v1', next);
+    } catch {}
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.ux = next;
+    }
+    this._applyRouteForUxMode(this.activeView);
+    if (next === 'classic') this.whatIfDraftPlan = null;
+    this._saveNavState();
+    this.emit();
+  }
+
+  setDetailLevel(level) {
+    const next = level === 'advanced' ? 'advanced' : 'simple';
+    this.detailLevel = next;
+    try {
+      localStorage.setItem('meridian_detail_level_v1', next);
+    } catch {}
+    this.emit();
+  }
+
   setActiveView(view) {
     if (view === 'accounts' && !this.isOwner) return;
     if (this._pendingPlanIds.size > 0) this.flushPendingSaves();
-    this.activeView = view;
+    this._applyRouteForUxMode(view);
     this._saveNavState();
     this.emit();
   }
@@ -764,9 +844,79 @@ export class MeridianStore {
     this.emit();
   }
 
+  setActiveOptimizeTab(tab) {
+    this.activeOptimizeTab = tab;
+    this._saveNavState();
+    this.emit();
+  }
+
+  setActiveExploreTab(tab) {
+    this.activeExploreTab = tab;
+    this._saveNavState();
+    this.emit();
+  }
+
+  setActiveActionTab(tab) {
+    this.activeActionTab = tab;
+    this._saveNavState();
+    this.emit();
+  }
+
+  setActiveWithdrawalsTab(tab) {
+    this.activeWithdrawalsTab = tab;
+    this.emit();
+  }
+
+  get hasWhatIfDraft() {
+    return Boolean(this.whatIfDraftPlan);
+  }
+
+  getDisplayPlan() {
+    return this.whatIfDraftPlan || this.activePlan;
+  }
+
+  getDraftMc() {
+    if (!this.whatIfDraftPlan) return null;
+    const sc = this.activeScenario;
+    return this.getCachedMc({ id: `${sc?.id || 'base'}_draft`, plan: this.whatIfDraftPlan });
+  }
+
+  updateWhatIfDraft(mutatorFn) {
+    const draft = deepClone(this.whatIfDraftPlan || this.activePlan);
+    mutatorFn(draft);
+    this.whatIfDraftPlan = draft;
+    this.emit();
+  }
+
+  commitWhatIfDraft() {
+    if (!this.whatIfDraftPlan || !this.canEdit) return;
+    const draft = deepClone(this.whatIfDraftPlan);
+    this.whatIfDraftPlan = null;
+    this.mutateActivePlan((p) => {
+      for (const k of Object.keys(p)) delete p[k];
+      Object.assign(p, draft);
+    }, { immediate: true });
+  }
+
+  async saveWhatIfDraftAsScenario(name = 'What-If Draft') {
+    if (!this.whatIfDraftPlan || !this.canEdit) return null;
+    const draft = deepClone(this.whatIfDraftPlan);
+    this.whatIfDraftPlan = null;
+    const created = await this.createScenario(name, draft, false);
+    this.emit();
+    return created;
+  }
+
+  discardWhatIfDraft() {
+    if (!this.whatIfDraftPlan) return;
+    this.whatIfDraftPlan = null;
+    this.emit();
+  }
+
   setActiveScenario(planId) {
     if (this.scenarios.some((s) => s.id === planId)) {
       if (this._pendingPlanIds.size > 0) this.flushPendingSaves();
+      this.whatIfDraftPlan = null;
       this.activePlanId = planId;
       this._saveNavState();
       this.emit();
@@ -782,6 +932,7 @@ export class MeridianStore {
     if (!this.canEdit) return;
     const sc = this.activeScenario;
     if (!sc) return;
+    if (!options.keepDraft) this.whatIfDraftPlan = null;
     if (!options.skipVersion) autoVersion(sc.id, sc.plan);
     mutatorFn(sc.plan);
     if (options.markPersonal !== false && sc.isDemo) {
