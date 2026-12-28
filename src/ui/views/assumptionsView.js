@@ -254,6 +254,22 @@ export function renderAssumptionsView(root, store, opts = {}) {
               <td><button type="button" class="btn btn-xs btn-danger-soft" data-del-ann="${i}">Remove</button></td>
             </tr>`).join('')}
         </tbody>
+        <tfoot>
+          <tr>
+            <td>Total (${annuities.length})</td>
+            <td>—</td>
+            <td>—</td>
+            <td>${esc(fmtMoney(annuities.reduce((s, a) => s + (Number(a.annual) || 0), 0)))}</td>
+            <td>—</td>
+            <td>—</td>
+            <td>—</td>
+            <td>—</td>
+            <td>—</td>
+            <td>${esc(fmtMoney(annuities.reduce((s, a) => s + (Number(a.purchasePrice) || 0), 0)))}</td>
+            <td>—</td>
+            <td>—</td>
+          </tr>
+        </tfoot>
       </table></div>` : '<p class="muted-sm">No pensions or annuities yet. Adding a guaranteed floor (e.g. a SPIA bought at 70 or a 10-year TIPS ladder) can raise safe spending and cut sequence risk.</p>'}
       <p class="muted-sm" style="margin-top:8px">Tips: employer pensions and annuities bought inside an IRA are 100% taxable. A non-qualified SPIA's taxable share is roughly 30–60% (exclusion ratio on your statement). For a TIPS ladder use CPI-linked, End age = last rung, Taxable ≈ 25%.</p>
     </div>
@@ -268,6 +284,7 @@ export function renderAssumptionsView(root, store, opts = {}) {
         <div class="table-wrap" style="margin-top:10px"><table class="data-table">
           <thead><tr><th>Account</th><th>Type</th><th class="num">Balance</th><th>Bucket</th></tr></thead>
           <tbody>${csvPreview.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${esc(r.type)}</td><td class="num">${esc(fmtMoney(r.balance))}</td><td><span class="badge">${esc(r.bucket)}</span></td></tr>`).join('')}</tbody>
+          <tfoot><tr><td>Total (${csvPreview.rows.length} accounts)</td><td>—</td><td class="num">${esc(fmtMoney(csvPreview.rows.reduce((s, r) => s + (Number(r.balance) || 0), 0)))}</td><td>—</td></tr></tfoot>
         </table></div>
         <p style="margin:8px 0"><strong>Totals:</strong> ${Object.entries(csvPreview.totals).map(([k, v]) => `${esc(k)} ${esc(fmtCompact(v))}`).join(' · ')}</p>
         <div class="btn-row"><button type="button" class="btn btn-primary" id="btn-apply-csv">Replace bucket totals with these</button>

@@ -4429,3 +4429,9 @@ body:not([data-ux="classic"]) .scenario-select {
     -webkit-overflow-scrolling: touch;
   }
 }
+
+.cf-ledger-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}

@@ -217,6 +217,15 @@ function renderHouseholdTab(plan) {
                   )
                   .join('')}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total (${hh.dependents.length} dependent${hh.dependents.length === 1 ? '' : 's'})</td>
+                  <td>—</td>
+                  <td><strong>${esc(fmtMoney(hh.dependents.reduce((s, d) => s + (Number(d.annualCost) || 0), 0)))}/yr</strong></td>
+                  <td>—</td>
+                  <td></td>
+                </tr>
+              </tfoot>
             </table>
           </div>`
           : `<p class="muted-sm">No dependents added yet. Click "+ Add Dependent" to include children or supported family members.</p>`
@@ -265,6 +274,33 @@ function renderIncomeTab(plan) {
                   })
                   .join('')}
               </tbody>
+              ${(() => {
+                let totGrossMo = 0;
+                let totOpex = 0;
+                let totMortPi = 0;
+                let totNetNow = 0;
+                let totPost = 0;
+                for (const r of rentals) {
+                  const cf = getRentalNetCashFlow(r, BASE_YEAR);
+                  totGrossMo += Number(r.grossMonthlyRent) || 0;
+                  totOpex += Math.round(cf.opex);
+                  totMortPi += Math.round(Number(r.expenseBreakdown?.mortgagePI) || 0);
+                  totNetNow += cf.netNow;
+                  totPost += cf.netPostPayoff;
+                }
+                return `
+              <tfoot>
+                <tr>
+                  <td>Total (${rentals.length} propert${rentals.length === 1 ? 'y' : 'ies'})</td>
+                  <td>${esc(fmtMoney(totGrossMo))}/mo</td>
+                  <td>—</td>
+                  <td>${esc(fmtMoney(totOpex))}/yr</td>
+                  <td>${esc(fmtMoney(totMortPi))}/yr</td>
+                  <td class="num">${esc(fmtMoney(totNetNow))}/yr</td>
+                  <td class="num">${esc(fmtMoney(totPost))}/yr</td>
+                </tr>
+              </tfoot>`;
+              })()}
             </table>
           </div>`
           : `<p class="muted-sm">No rental properties configured yet. Add them in Tab 5 (Home &amp; Rental Properties).</p>`
@@ -307,6 +343,17 @@ function renderIncomeTab(plan) {
                   )
                   .join('')}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total (${otherInc.length} stream${otherInc.length === 1 ? '' : 's'})</td>
+                  <td>${esc(fmtMoney(otherInc.reduce((s, inc) => s + (Number(inc.annual) || 0), 0)))}/yr</td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td></td>
+                </tr>
+              </tfoot>
             </table>
           </div>`
           : `<p class="muted-sm">No non-rental passive income streams yet.</p>`
@@ -449,6 +496,24 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
               })
               .join('')}
           </tbody>
+          ${(() => {
+            const essTotal = plan.expenses.buckets.reduce((s, b) => {
+              const isSynced = b.syncedToPrimary && plan.realEstate.primary.syncToHousingBucket;
+              const v = isSynced ? getOperatingExpenseTotal(plan.realEstate.primary.expenseBreakdown) : (Number(b.annual) || 0);
+              return s + (b.essential ? v : 0);
+            }, 0);
+            return `
+          <tfoot>
+            <tr>
+              <td>Total Baseline Spending (${plan.expenses.buckets.length} buckets)</td>
+              <td>${esc(fmtMoney(Math.round(baseSpend)))}/yr</td>
+              <td class="mono">${esc(fmtMoney(Math.round(baseSpend / 12)))}/mo</td>
+              <td>${esc(fmtCompact(essTotal))} Ess · ${esc(fmtCompact(Math.max(0, baseSpend - essTotal)))} Disc</td>
+              <td>—</td>
+              <td></td>
+            </tr>
+          </tfoot>`;
+          })()}
         </table>
       </div>
     </div>
@@ -528,6 +593,15 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
                     )
                     .join('')}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total (${plan.expenses.oneTimeEvents.length} milestone${plan.expenses.oneTimeEvents.length === 1 ? '' : 's'})</td>
+                    <td>—</td>
+                    <td>${esc(fmtMoney(plan.expenses.oneTimeEvents.reduce((s, ev) => s + (Number(ev.amount) || 0), 0)))}</td>
+                    <td>—</td>
+                    <td></td>
+                  </tr>
+                </tfoot>
               </table>
             </div>`
             : `<p class="muted-sm">No lump-sum or multi-year milestones configured.</p>`
@@ -638,6 +712,20 @@ function renderAccountsTab(plan, eff) {
               </td>
             </tr>
           </tbody>
+          <tfoot>
+            <tr>
+              <td>Total Core Buckets</td>
+              <td>—</td>
+              <td>—</td>
+              <td>${esc(fmtMoney((Number(a.preTax) || 0) + (Number(a.roth) || 0) + (Number(a.brokerage) || 0) + (Number(a.cash) || 0) + (Number(a.hsa) || 0)))}</td>
+              <td class="muted-sm">${(() => {
+                const combinedTot = eff.preTax + eff.roth + eff.brokerage + eff.cash + eff.hsa + eff.earmarked;
+                return a.customBuckets.length
+                  ? `+ ${a.customBuckets.length} custom bucket${a.customBuckets.length === 1 ? '' : 's'} below (Combined: ${esc(fmtCompact(combinedTot))})`
+                  : `Total Portfolio: ${esc(fmtCompact(combinedTot))}`;
+              })()}</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
 
@@ -679,6 +767,18 @@ function renderAccountsTab(plan, eff) {
                     )
                     .join('')}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total Custom (${a.customBuckets.length})</td>
+                    <td>—</td>
+                    <td>—</td>
+                    <td>${esc(fmtMoney(a.customBuckets.reduce((s, cb) => s + (Number(cb.balance) || 0), 0)))}</td>
+                    <td>${esc(fmtMoney(a.customBuckets.reduce((s, cb) => s + (Number(cb.annualContrib) || 0), 0)))}/yr</td>
+                    <td>—</td>
+                    <td>—</td>
+                    <td></td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>`

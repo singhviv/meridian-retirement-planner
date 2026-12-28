@@ -129,6 +129,29 @@ export function renderRothView(root, store) {
               })
               .join('')}
           </tbody>
+          ${
+            activeRows.length
+              ? (() => {
+                  const totConv = activeRows.reduce(
+                    (s, r) => s + displayFromNominal(r.rothConversion || 0, r.inflFactor, dm),
+                    0
+                  );
+                  return `
+          <tfoot>
+            <tr>
+              <td>Window Total (${activeRows.length} yrs)</td>
+              <td class="num">—</td>
+              <td class="num">—</td>
+              <td class="num">—</td>
+              <td class="num">—</td>
+              <td>—</td>
+              <td class="num">${esc(fmtMoney(totConv))}</td>
+              <td>—</td>
+            </tr>
+          </tfoot>`;
+                })()
+              : ''
+          }
         </table>
       </div>`;
 
@@ -288,6 +311,15 @@ export function renderRothView(root, store) {
               )
               .join('')}
           </tbody>
+          <tfoot>
+            <tr>
+              <td>—</td>
+              <td>Total Allocated Across Waterfall</td>
+              <td class="num">${esc(fmtCompact(funding.waterfall.reduce((s, w) => s + (Number(w.allocatedReal) || 0), 0)))}</td>
+              <td><span class="muted-sm">${funding.conversionYears} conv yr${funding.conversionYears === 1 ? '' : 's'}</span></td>
+              <td class="muted-sm">Target lifetime conversion tax: ${esc(fmtCompact(funding.totalEstConvTaxReal))}</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
 

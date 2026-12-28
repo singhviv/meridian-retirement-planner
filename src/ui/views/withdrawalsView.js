@@ -242,6 +242,16 @@ export function renderWithdrawalsView(root, store) {
                   )
                   .join('')}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td>Lifetime Total (${rbg.schedule.length} yrs)</td>
+                  <td class="num">—</td>
+                  <td class="num">${esc(fmtMoney(rbg.schedule.reduce((s, r) => s + (Number(r.plannedLivingReal) || 0), 0)))}</td>
+                  <td class="num">${esc(fmtMoney(rbg.schedule.reduce((s, r) => s + (Number(r.ssIncomeReal) || 0), 0)))}</td>
+                  <td class="num">—</td>
+                  <td class="num">—</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </details>`
@@ -372,6 +382,16 @@ export function renderWithdrawalsView(root, store) {
               )
               .join('')}
           </tbody>
+          <tfoot>
+            <tr>
+              <td>Total Portfolio</td>
+              <td class="num">${esc(fmtCompact(loc.buckets.reduce((s, b) => s + (Number(b.balance) || 0), 0)))}</td>
+              <td class="num">${esc(fmtCompact(loc.buckets.reduce((s, b) => s + (Number(b.recEquities) || 0), 0)))}</td>
+              <td class="num">${esc(fmtCompact(loc.buckets.reduce((s, b) => s + (Number(b.recBonds) || 0), 0)))}</td>
+              <td class="num">${esc(fmtCompact(loc.buckets.reduce((s, b) => s + (Number(b.recCash) || 0), 0)))}</td>
+              <td class="muted-sm">${loc.buckets.length} tax buckets</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
     </div>

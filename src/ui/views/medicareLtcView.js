@@ -220,6 +220,44 @@ export function renderMedicareLtcView(root, store) {
                     })
                     .join('')}
                 </tbody>
+                ${
+                  bridge.gapRows.length
+                    ? (() => {
+                        let totRothConv = 0;
+                        let totSubsidy = 0;
+                        let totAcaPrem = 0;
+                        let totHealthcare = 0;
+                        let eligibleYrs = 0;
+                        for (const r of bridge.gapRows) {
+                          const sc = (v) => displayFromNominal(v, r.inflFactor, dm);
+                          const adultsAlive = Math.max(1, (r.primaryAlive ? 1 : 0) + (r.spouseAlive ? 1 : 0));
+                          const acaAdults = Math.max(1, r.acaCoveredAdults || adultsAlive);
+                          const totalDiv = scopeIsPerAdult ? adultsAlive : 1;
+                          const acaDiv = scopeIsPerAdult ? acaAdults : 1;
+                          totRothConv += sc(r.rothConversion || 0);
+                          totSubsidy += sc(r.acaSubsidy || 0) / acaDiv;
+                          totAcaPrem += sc(r.acaPremium || 0) / acaDiv;
+                          totHealthcare += sc(r.healthcareTotal || 0) / totalDiv;
+                          if (!r.acaOverCliff) eligibleYrs += 1;
+                        }
+                        return `
+                <tfoot>
+                  <tr>
+                    <td>Total (${bridge.gapRows.length} yr${bridge.gapRows.length === 1 ? '' : 's'})</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                    <td class="num">${esc(fmtMoney(totRothConv))}</td>
+                    <td class="num">—</td>
+                    <td><span class="muted-sm">${eligibleYrs}/${bridge.gapRows.length} eligible</span></td>
+                    <td class="num">${esc(fmtMoney(totSubsidy))}</td>
+                    <td class="num">${esc(fmtMoney(totAcaPrem))}</td>
+                    <td class="num">${esc(fmtMoney(totHealthcare))}</td>
+                  </tr>
+                </tfoot>`;
+                      })()
+                    : ''
+                }
               </table>
             </div>
 

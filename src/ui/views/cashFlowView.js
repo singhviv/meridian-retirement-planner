@@ -206,6 +206,45 @@ export function renderCashFlowView(root, store) {
               })
               .join('')}
           </tbody>
+          ${
+            rows.length
+              ? (() => {
+                  let totSalary = 0;
+                  let totRental = 0;
+                  let totSs = 0;
+                  let totPreTax = 0;
+                  let totRothConv = 0;
+                  let totOtherWd = 0;
+                  let totTaxIrmaa = 0;
+                  for (const r of rows) {
+                    const infl = r.inflFactor;
+                    totSalary += sc(r.salaries, infl);
+                    totRental += sc(r.netRentalCashFlow + r.passiveIncome, infl);
+                    totSs += sc(r.ssGross, infl);
+                    totPreTax += sc(r.wdPreTax, infl);
+                    totRothConv += sc(r.rothConversion, infl);
+                    totOtherWd += sc(r.wdBrokerage + r.wdCash + r.wdRoth + r.wdHsa, infl);
+                    totTaxIrmaa += sc(r.totalTax + r.irmaaCost, infl);
+                  }
+                  const lastRow = rows[rows.length - 1];
+                  const endVal = sc(lastRow.endSpendable, lastRow.inflFactor);
+                  return `
+          <tfoot>
+            <tr>
+              <td>Lifetime Total (${rows.length} yrs)</td>
+              <td class="col-center">${esc(fmtMoney(totSalary))}</td>
+              <td class="col-center">${esc(fmtMoney(totRental))}</td>
+              <td class="col-center">${esc(fmtMoney(totSs))}</td>
+              <td class="col-center">${esc(fmtMoney(totPreTax))}</td>
+              <td class="col-center">${totRothConv > 0 ? esc(fmtMoney(totRothConv)) : '—'}</td>
+              <td class="col-center">${esc(fmtMoney(totOtherWd))}</td>
+              <td class="col-center">${esc(fmtMoney(totTaxIrmaa))}</td>
+              <td class="col-center" title="Final-year ending portfolio balance (not summed across years)">End: ${esc(fmtCompact(endVal))}</td>
+            </tr>
+          </tfoot>`;
+                })()
+              : ''
+          }
         </table>
       </div>
     </div>
