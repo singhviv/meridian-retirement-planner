@@ -208,6 +208,15 @@ export function buildExecutionBlueprint(plan, mcResult = null, { dollarMode = 't
   const bondDeltaDol = Math.round(((tgtBond - curBond) / 100) * eff.spendableTotal);
   const cashDeltaDol = Math.round(((tgtCash - curCash) / 100) * eff.spendableTotal);
   const assetLoc = analyzeAssetLocation(plan);
+  const assetLocTotals = assetLoc.buckets.reduce(
+    (acc, b) => ({
+      balance: acc.balance + (Number(b.balance) || 0),
+      recEquities: acc.recEquities + (Number(b.recEquities) || 0),
+      recBonds: acc.recBonds + (Number(b.recBonds) || 0),
+      recCash: acc.recCash + (Number(b.recCash) || 0),
+    }),
+    { balance: 0, recEquities: 0, recBonds: 0, recCash: 0 }
+  );
   const bucket1 = analyzeBucket1Readiness(plan, base);
 
   const rothCmp = compareRothPolicies(plan);
@@ -218,7 +227,10 @@ export function buildExecutionBlueprint(plan, mcResult = null, { dollarMode = 't
     .map((r) => {
       const infl = r.inflFactor || 1;
       const disp = (nom) => (dollarMode === 'today' ? nom / infl : nom);
-      const combMarg = Math.min(0.55, (r.marginalRate || 0.22) + (r.stateMarginalRate || 0));
+      const stYearInfo = getStateInfo(r.state || hh.retirementState || hh.state);
+      const fedMarg = Math.max(0.12, Number(r.marginalRate) || 0.22);
+      const stMarg = stYearInfo.iraExempt ? 0 : (Number(r.stateMarginalRate) || stYearInfo.rate);
+      const combMarg = Math.min(0.55, fedMarg + stMarg);
       const estTax = r.rothConversion * combMarg;
       const rentAvail = Math.max(0, r.netRentalCashFlow || 0) + (r.passiveIncome || 0);
       let sourceHint = 'IRA Withholding (Sub-optimal)';
@@ -238,8 +250,34 @@ export function buildExecutionBlueprint(plan, mcResult = null, { dollarMode = 't
         sourceHint,
       };
     });
+  const totalConversion = convRows.reduce((s, c) => s + c.conversion, 0);
+  const totalEstTax = convRows.reduce((s, c) => s + c.estTax, 0);
+  const scheduleTotals = {
+    years: convRows.length,
+    totalConversion,
+    totalEstTax,
+    avgAnnualConversion: convRows.length ? Math.round(totalConversion / convRows.length) : 0,
+    avgAnnualTax: convRows.length ? Math.round(totalEstTax / convRows.length) : 0,
+    peakAnnualTax: convRows.length ? Math.max(...convRows.map((c) => c.estTax)) : 0,
+    avgQuarterlyEst: convRows.length ? Math.round(totalEstTax / (convRows.length * 4)) : 0,
+    effectiveTaxPct: totalConversion > 0 ? ((totalEstTax / totalConversion) * 100).toFixed(1) : '0.0',
+  };
 
   const rentalAnalyses = analyzeRentalHoldVsSell(plan, base);
+  const rentalsSummary = rentalAnalyses.reduce(
+    (acc, rt) => ({
+      count: acc.count + 1,
+      marketValue: acc.marketValue + rt.marketValue,
+      mortgageBalance: acc.mortgageBalance + rt.mortgageBalance,
+      equityNow: acc.equityNow + rt.equityNow,
+      grossAnnual: acc.grossAnnual + rt.grossAnnual,
+      netNow: acc.netNow + rt.netNow,
+      netPostPayoff: acc.netPostPayoff + rt.netPostPayoff,
+      annualDepr: acc.annualDepr + rt.annualDepr,
+      estSaleTaxNow: acc.estSaleTaxNow + rt.estSaleTaxNow,
+    }),
+    { count: 0, marketValue: 0, mortgageBalance: 0, equityNow: 0, grossAnnual: 0, netNow: 0, netPostPayoff: 0, annualDepr: 0, estSaleTaxNow: 0 }
+  );
   const prim = plan.realEstate?.primary || {};
   const primEquity = Math.max(0, (Number(prim.marketValue) || 0) - (Number(prim.mortgageBalance) || 0));
 
@@ -329,6 +367,7 @@ export function buildExecutionBlueprint(plan, mcResult = null, { dollarMode = 't
       maintainUntilAge: Number(pf.maintainUntilAge) || 70,
       postMaintainEquityPct: Number(pf.postMaintainEquityPct) || 50,
       assetLoc,
+      assetLocTotals,
       bucket1,
     },
     roth: {
@@ -343,6 +382,7 @@ export function buildExecutionBlueprint(plan, mcResult = null, { dollarMode = 't
       fundingComparison: rothCmp.fundingComparison,
       funding: rothFunding,
       schedule: convRows,
+      scheduleTotals,
     },
     realEstate: {
       primary: {
@@ -354,6 +394,7 @@ export function buildExecutionBlueprint(plan, mcResult = null, { dollarMode = 't
         downsizeNetProceeds: Number(prim.downsizeNetProceeds) || 0,
       },
       rentals: rentalAnalyses,
+      rentalsSummary,
     },
     withdrawals: {
       spendMeta,
@@ -510,6 +551,16 @@ export function renderBlueprintHtml(bp) {
               )
               .join('')}
           </tbody>
+          <tfoot>
+            <tr class="bp-total-row">
+              <td><strong>Total Portfolio</strong></td>
+              <td class="num"><strong>${esc(fmtM(pf.assetLocTotals.balance))}</strong></td>
+              <td class="num"><strong>${esc(fmtM(pf.assetLocTotals.recEquities))}</strong></td>
+              <td class="num"><strong>${esc(fmtM(pf.assetLocTotals.recBonds))}</strong></td>
+              <td class="num"><strong>${esc(fmtM(pf.assetLocTotals.recCash))}</strong></td>
+              <td class="muted-sm">Target Mix: ${pf.tgtEq}% Eq / ${pf.tgtBond}% Bond / ${pf.tgtCash}% Cash</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
 
@@ -524,8 +575,8 @@ export function renderBlueprintHtml(bp) {
         <div class="bp-callout">
           <strong>How &amp; When to Create Funds for Roth Conversion Taxes:</strong>
           ${
-            r.funding.totalEstConvTaxReal > 0
-              ? `Across ${r.schedule.length} active conversion year(s), estimated conversion taxes total <strong>${esc(fmtC(r.funding.totalEstConvTaxReal))}</strong> (avg <strong>${esc(fmtM(r.funding.avgAnnualTaxReal))}/yr</strong>, peak <strong>${esc(fmtM(r.funding.peakAnnualTaxReal))}/yr</strong>). Paying from outside taxable accounts adds <strong>+${esc(fmtC(Math.max(0, r.fundingComparison.brokerageAdvantageReal)))}</strong> to heir legacy vs. IRA withholding.`
+            r.scheduleTotals.totalEstTax > 0
+              ? `Across ${r.scheduleTotals.years} active conversion year(s), conversions total <strong>${esc(fmtC(r.scheduleTotals.totalConversion))}</strong> with estimated conversion taxes totaling <strong>${esc(fmtC(r.scheduleTotals.totalEstTax))}</strong> (${esc(bp.dollarLabel)}: avg <strong>${esc(fmtM(r.scheduleTotals.avgAnnualTax))}/yr</strong>, peak <strong>${esc(fmtM(r.scheduleTotals.peakAnnualTax))}/yr</strong>${bp.dollarMode === 'future' ? ` · Today's $ total: <strong>${esc(fmtC(r.funding.totalEstConvTaxReal))}</strong>` : ''}). Paying from outside taxable accounts adds <strong>+${esc(fmtC(Math.max(0, r.fundingComparison.brokerageAdvantageReal)))}</strong> (Today's $) to heir legacy vs. IRA withholding.`
               : 'Your current configuration schedules $0 conversions (either policy is No Conversions or baseline MAGI reaches active caps).'
           }
         </div>
@@ -547,7 +598,7 @@ export function renderBlueprintHtml(bp) {
                     <th>Year / Ages</th>
                     <th class="num">Convert (${esc(bp.dollarLabel)})</th>
                     <th>Binding Limiter</th>
-                    <th class="num">Est. Conv. Tax</th>
+                    <th class="num">Est. Conv. Tax (${esc(bp.dollarLabel)})</th>
                     <th class="num">Per-Quarter 1040-ES</th>
                     <th>Primary Tax-Cash Source</th>
                   </tr>
@@ -567,6 +618,16 @@ export function renderBlueprintHtml(bp) {
                     )
                     .join('')}
                 </tbody>
+                <tfoot>
+                  <tr class="bp-total-row">
+                    <td><strong>Total (${r.scheduleTotals.years} yrs)</strong></td>
+                    <td class="num"><strong>${esc(fmtM(r.scheduleTotals.totalConversion))}</strong></td>
+                    <td class="muted-sm">—</td>
+                    <td class="num"><strong>${esc(fmtM(r.scheduleTotals.totalEstTax))}</strong></td>
+                    <td class="num muted-sm">Avg ${esc(fmtM(r.scheduleTotals.avgQuarterlyEst))}/qtr</td>
+                    <td class="muted-sm">Eff. conv. tax rate: ${r.scheduleTotals.effectiveTaxPct}%</td>
+                  </tr>
+                </tfoot>
               </table>`
             : ''
         }
@@ -574,6 +635,53 @@ export function renderBlueprintHtml(bp) {
 
       <div class="bp-section">
         <h2>3. Real Estate, Rental Income Management &amp; Hold vs. Sell Analysis</h2>
+        ${
+          bp.realEstate.rentals.length
+            ? `<table class="data-table compact" style="margin-bottom:10px">
+                <thead>
+                  <tr>
+                    <th>Rental Property</th>
+                    <th class="num">Market Value</th>
+                    <th class="num">Mortgage Debt</th>
+                    <th class="num">Equity</th>
+                    <th class="num">Net Now / yr</th>
+                    <th class="num">Post-Payoff Net / yr</th>
+                    <th class="num">Annual Depr.</th>
+                    <th class="num">Est. Sale Tax</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${bp.realEstate.rentals
+                    .map(
+                      (rt) => `
+                    <tr>
+                      <td><strong>${esc(rt.name)}</strong></td>
+                      <td class="num">${esc(fmtM(rt.marketValue))}</td>
+                      <td class="num">${esc(fmtM(rt.mortgageBalance))}</td>
+                      <td class="num">${esc(fmtM(rt.equityNow))}</td>
+                      <td class="num">${esc(fmtM(rt.netNow))}</td>
+                      <td class="num">${esc(fmtM(rt.netPostPayoff))}</td>
+                      <td class="num">${esc(fmtM(rt.annualDepr))}</td>
+                      <td class="num">${esc(fmtM(rt.estSaleTaxNow))}</td>
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+                <tfoot>
+                  <tr class="bp-total-row">
+                    <td><strong>Total (${bp.realEstate.rentalsSummary.count} ${bp.realEstate.rentalsSummary.count === 1 ? 'Property' : 'Properties'})</strong></td>
+                    <td class="num"><strong>${esc(fmtM(bp.realEstate.rentalsSummary.marketValue))}</strong></td>
+                    <td class="num"><strong>${esc(fmtM(bp.realEstate.rentalsSummary.mortgageBalance))}</strong></td>
+                    <td class="num"><strong>${esc(fmtM(bp.realEstate.rentalsSummary.equityNow))}</strong></td>
+                    <td class="num"><strong>${esc(fmtM(bp.realEstate.rentalsSummary.netNow))}</strong></td>
+                    <td class="num"><strong>${esc(fmtM(bp.realEstate.rentalsSummary.netPostPayoff))}</strong></td>
+                    <td class="num"><strong>${esc(fmtM(bp.realEstate.rentalsSummary.annualDepr))}</strong></td>
+                    <td class="num"><strong>${esc(fmtM(bp.realEstate.rentalsSummary.estSaleTaxNow))}</strong></td>
+                  </tr>
+                </tfoot>
+              </table>`
+            : ''
+        }
         ${
           bp.realEstate.rentals.length
             ? bp.realEstate.rentals
@@ -594,8 +702,8 @@ export function renderBlueprintHtml(bp) {
                       <tr>
                         <th>Rental Decision Path</th>
                         <th class="num">Lifetime Taxes + IRMAA (Today's $)</th>
-                        <th class="num">Ending Spendable</th>
-                        <th class="num">Heir After-Tax Legacy</th>
+                        <th class="num">Ending Spendable (Today's $)</th>
+                        <th class="num">Heir After-Tax Legacy (Today's $)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -727,6 +835,7 @@ export function buildBlueprintDocumentHtml(bp) {
   table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 9.5pt; }
   th { background: #e8f0fe; color: #202124; font-weight: 700; text-align: left; padding: 6px 8px; border: 1px solid #dadce0; }
   td { padding: 5px 8px; border: 1px solid #dadce0; vertical-align: top; }
+  tfoot td, .bp-total-row td { font-weight: 700; background: #f1f3f4; border-top: 2px solid #9aa0a6; }
   .num { text-align: right; }
   .badge { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #e8eaed; font-size: 8.5pt; font-weight: 600; }
   .badge-green { background: #e6f4ea; color: #137333; }
@@ -770,21 +879,23 @@ export function buildBlueprintMarkdown(bp) {
     '| Account Bucket | Balance | Equities | Bonds/TIPS | Cash | Rationale |',
     '|---|---:|---:|---:|---:|---|',
     ...pf.assetLoc.buckets.map((b) => `| ${b.name} | ${fmtM(b.balance)} | ${fmtM(b.recEquities)} | ${fmtM(b.recBonds)} | ${fmtM(b.recCash)} | ${b.rationale} |`),
+    `| **Total Portfolio** | **${fmtM(pf.assetLocTotals.balance)}** | **${fmtM(pf.assetLocTotals.recEquities)}** | **${fmtM(pf.assetLocTotals.recBonds)}** | **${fmtM(pf.assetLocTotals.recCash)}** | **Target ${pf.tgtEq}/${pf.tgtBond}/${pf.tgtCash}** |`,
     '',
     '## 2. Roth Conversion & Tax-Funding Playbook',
     `- **Policy:** ${r.activePolicy.name} (Ages ${r.startAge}–${r.endAge}), Tax Funding: ${r.taxSource}, IRMAA Buffer: ${fmtM(r.irmaaBuffer)}, ACA Cliff Guard: ${r.acaCliffGuard ? 'ON' : 'OFF'}`,
-    `- **Total Estimated Conversion Tax:** ${fmtC(r.funding.totalEstConvTaxReal)} (Avg ${fmtM(r.funding.avgAnnualTaxReal)}/yr, Peak ${fmtM(r.funding.peakAnnualTaxReal)}/yr); Outside Funding Heir Advantage: +${fmtC(Math.max(0, r.fundingComparison.brokerageAdvantageReal))}`,
+    `- **Total Estimated Conversion Tax:** ${fmtC(r.scheduleTotals.totalEstTax)} (${bp.dollarLabel}: Avg ${fmtM(r.scheduleTotals.avgAnnualTax)}/yr, Peak ${fmtM(r.scheduleTotals.peakAnnualTax)}/yr${bp.dollarMode === 'future' ? `; Today's $ total: ${fmtC(r.funding.totalEstConvTaxReal)}` : ''}); Outside Funding Heir Advantage: +${fmtC(Math.max(0, r.fundingComparison.brokerageAdvantageReal))} (Today's $)`,
     '',
     ...r.funding.waterfall.map((w) => `${w.step}. **${w.source}** (${fmtC(w.allocatedReal)} · ${w.extraTaxDrag}): ${w.detail}`),
     '',
   ];
 
   if (r.schedule.length) {
-    lines.push('| Year / Ages | Convert | Limiter | Est. Tax | Quarterly 1040-ES | Cash Source |');
+    lines.push(`| Year / Ages | Convert (${bp.dollarLabel}) | Limiter | Est. Tax (${bp.dollarLabel}) | Quarterly 1040-ES | Cash Source |`);
     lines.push('|---|---:|---|---:|---:|---|');
     for (const c of r.schedule) {
       lines.push(`| ${c.year} (${c.ageLabel}) | ${fmtM(c.conversion)} | ${c.limiter} | ${fmtM(c.estTax)} | ${fmtM(c.quarterlyEst)}/qtr | ${c.sourceHint} |`);
     }
+    lines.push(`| **Total (${r.scheduleTotals.years} yrs)** | **${fmtM(r.scheduleTotals.totalConversion)}** | — | **${fmtM(r.scheduleTotals.totalEstTax)}** | **Avg ${fmtM(r.scheduleTotals.avgQuarterlyEst)}/qtr** | **Eff. tax rate: ${r.scheduleTotals.effectiveTaxPct}%** |`);
     lines.push('');
   }
 
@@ -792,11 +903,19 @@ export function buildBlueprintMarkdown(bp) {
   if (!bp.realEstate.rentals.length) {
     lines.push('- No rental properties configured.');
   } else {
+    lines.push('| Rental Property | Market Value | Mortgage Debt | Equity | Net Now / yr | Post-Payoff Net / yr | Annual Depr. | Est. Sale Tax |');
+    lines.push('|---|---:|---:|---:|---:|---:|---:|---:|');
+    for (const rt of bp.realEstate.rentals) {
+      lines.push(`| ${rt.name} | ${fmtM(rt.marketValue)} | ${fmtM(rt.mortgageBalance)} | ${fmtM(rt.equityNow)} | ${fmtM(rt.netNow)} | ${fmtM(rt.netPostPayoff)} | ${fmtM(rt.annualDepr)} | ${fmtM(rt.estSaleTaxNow)} |`);
+    }
+    const rs = bp.realEstate.rentalsSummary;
+    lines.push(`| **Total (${rs.count} ${rs.count === 1 ? 'Property' : 'Properties'})** | **${fmtM(rs.marketValue)}** | **${fmtM(rs.mortgageBalance)}** | **${fmtM(rs.equityNow)}** | **${fmtM(rs.netNow)}** | **${fmtM(rs.netPostPayoff)}** | **${fmtM(rs.annualDepr)}** | **${fmtM(rs.estSaleTaxNow)}** |`);
+    lines.push('');
     for (const rt of bp.realEstate.rentals) {
       lines.push(`### ${rt.name}${rt.address ? ` (${rt.address})` : ''}`);
       lines.push(`- Value: ${fmtM(rt.marketValue)} · Debt: ${fmtM(rt.mortgageBalance)} (Payoff ${rt.payoffYear}) · Net Now: ${fmtM(rt.netNow)}/yr → Post-Payoff: ${fmtM(rt.netPostPayoff)}/yr · Rent Growth: ${rt.rentGrowthPct}%/yr`);
       lines.push(`- **Recommendation (${rt.bestHeir.label}):** ${rt.recommendation}`);
-      lines.push('| Decision Path | Lifetime Taxes + IRMAA | Ending Spendable | Heir After-Tax Legacy |');
+      lines.push("| Decision Path | Lifetime Taxes + IRMAA (Today's $) | Ending Spendable (Today's $) | Heir After-Tax Legacy (Today's $) |");
       lines.push('|---|---:|---:|---:|');
       for (const c of rt.candidates) {
         lines.push(`| ${c.label}${c.key === rt.bestHeir.key ? ' (Recommended)' : ''} | ${fmtC(c.taxReal)} | ${fmtC(c.endingReal)} | ${fmtC(c.heirReal)} |`);

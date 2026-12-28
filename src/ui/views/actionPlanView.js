@@ -72,6 +72,7 @@ export function renderActionPlanView(root, store) {
             <tr><td>MAGI (IRMAA)</td><td class="num">${esc(fmtMoney(s.magi))}</td></tr>
             <tr><td>Federal tax</td><td class="num">${esc(fmtMoney(s.federalTax))}</td></tr>
             <tr><td>State tax</td><td class="num">${esc(fmtMoney(s.stateTax))}</td></tr>
+            <tr class="bp-total-row"><td><strong>Total income tax (Fed + State)</strong></td><td class="num"><strong>${esc(fmtMoney((Number(s.federalTax) || 0) + (Number(s.stateTax) || 0)))}</strong></td></tr>
             <tr><td>Marginal rate (fed + state)</td><td class="num">${pct(s.marginalRate)} + ${pct(s.stateMarginalRate)}</td></tr>
             <tr><td>Effective rate</td><td class="num">${pct(s.effectiveRate)}</td></tr>
             <tr><td>Roth conversion</td><td class="num">${esc(fmtMoney(s.rothConversion))}</td></tr>

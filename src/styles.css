@@ -3938,6 +3938,12 @@ body.calc-help-on .ch-hovered {
 .row-best {
   background: var(--accent-soft);
 }
+.data-table tfoot td,
+.bp-total-row td {
+  font-weight: 700;
+  background: var(--surface-soft);
+  border-top: 2px solid var(--border-strong, var(--border));
+}
 @media print {
   body.print-blueprint #snapshot-modal { display: none !important; }
   body.print-blueprint #blueprint-modal {

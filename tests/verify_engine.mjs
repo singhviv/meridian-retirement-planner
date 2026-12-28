@@ -723,12 +723,18 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.ok(modalHtml.includes('Austin &lt;Rental&gt; #1'), 'renderBlueprintHtml escapes rental name');
   assert.ok(!modalHtml.includes('<script>'), 'renderBlueprintHtml has no unescaped script tags');
   assert.ok(modalHtml.includes('Portfolio Rebalancing') && modalHtml.includes('Hold vs. Sell'), 'renderBlueprintHtml includes core sections');
+  assert.equal(bp.roth.scheduleTotals.totalConversion, bp.roth.schedule.reduce((s, r) => s + r.conversion, 0), 'scheduleTotals.totalConversion sums conversion column');
+  assert.equal(bp.roth.scheduleTotals.totalEstTax, bp.roth.schedule.reduce((s, r) => s + r.estTax, 0), 'scheduleTotals.totalEstTax sums Est. Conv. Tax column');
+  assert.equal(bp.portfolio.assetLocTotals.balance, bp.portfolio.assetLoc.buckets.reduce((s, b) => s + b.balance, 0), 'assetLocTotals.balance sums bucket balances');
+  assert.equal(bp.realEstate.rentalsSummary.equityNow, 370000, 'rentalsSummary aggregates rental equity');
+  assert.ok(modalHtml.includes('Total Portfolio') && modalHtml.includes(`Total (${bp.roth.schedule.length} yrs)`) && modalHtml.includes('Total (1 Property)'), 'renderBlueprintHtml includes Totals footer rows for all additive tables');
 
   const docHtml = buildBlueprintDocumentHtml(bp);
   assert.ok(docHtml.includes('<!DOCTYPE html>') && docHtml.includes('Test &lt;Blueprint&gt; &amp; Strategy'), 'buildBlueprintDocumentHtml produces complete escaped standalone HTML');
 
   const md = buildBlueprintMarkdown(bp);
   assert.ok(md.includes('Meridian Retirement Execution Blueprint') && md.includes('## 2. Roth Conversion'), 'buildBlueprintMarkdown generates structured Markdown');
+  assert.ok(md.includes('**Total Portfolio**') && md.includes(`**Total (${bp.roth.schedule.length} yrs)**`) && md.includes('**Total (1 Property)**'), 'buildBlueprintMarkdown includes Totals rows');
 }
 
 console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (23/23 suites)');
