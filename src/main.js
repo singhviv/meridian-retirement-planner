@@ -727,7 +727,8 @@ function bootstrap() {
     stopVoiceInput();
     if (assistantModal) assistantModal.hidden = true;
     hideChoiceAdvisor();
-    if (openCalc && !store.calcHelp) store.calcHelp = true;
+    const isTermTarget = Boolean(selector && selector.includes('data-term-help'));
+    if (openCalc && !isTermTarget && !store.calcHelp) store.calcHelp = true;
     if (planTab) store.activePlanTab = planTab;
     store.setActiveView(view || 'overview');
 
@@ -741,14 +742,21 @@ function bootstrap() {
         target.classList.add('assistant-spotlight');
         window.setTimeout(() => target.classList.remove('assistant-spotlight'), 3200);
         if (openCalc) {
-          const calcNode = target.matches('[data-help], [data-calc]')
-            ? target
-            : target.querySelector('[data-help], [data-calc]') || target;
-          const evType = window.innerWidth <= 780 ? 'click' : 'mouseover';
-          calcNode.dispatchEvent(new MouseEvent(evType, { bubbles: true }));
+          const termNode = isTermTarget
+            ? (target.matches('[data-term-help]') ? target : target.querySelector('[data-term-help]'))
+            : null;
+          if (termNode) {
+            termNode.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+          } else {
+            const calcNode = target.matches('[data-help], [data-calc]')
+              ? target
+              : target.querySelector('[data-help], [data-calc]') || target;
+            const evType = window.innerWidth <= 780 ? 'click' : 'mouseover';
+            calcNode.dispatchEvent(new MouseEvent(evType, { bubbles: true }));
+          }
         }
       }
-    }, 90);
+    }, 120);
   };
 
   const renderAssistantModal = (query, forcedPrimaryId = null) => {
@@ -1095,8 +1103,10 @@ function renderApp(store) {
   if (hhBanner) hhBanner.hidden = !store.hoverHelp;
   if (!store.hoverHelp) {
     const hhCard = document.getElementById('hover-help-card');
-    if (hhCard) hhCard.hidden = true;
-    document.querySelectorAll('.hh-hovered').forEach((el) => el.classList.remove('hh-hovered'));
+    if (hhCard && hhCard.dataset.termPinned !== 'true') {
+      hhCard.hidden = true;
+      document.querySelectorAll('.hh-hovered').forEach((el) => el.classList.remove('hh-hovered'));
+    }
   }
 
   // Calculation Help body flag, toggle button, & active banner

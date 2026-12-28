@@ -4,6 +4,7 @@ import { GOAL_DEMO_LIST } from '../data/demoVideos.js';
 import { STATE_DATA } from '../data/stateData.js';
 import { resolveWithdrawalConfig } from '../data/defaults.js';
 import { getAvailableTaxYears } from '../data/taxTables2026.js';
+import { TERM_GLOSSARY } from '../ui/termGlossary.js';
 
 export const ASSISTANT_QUICK_CHIPS = [
   { label: 'Tax-free heir legacy', query: 'How do I maximize tax-free inheritance for heirs?' },
@@ -412,6 +413,178 @@ function buildCuratedEntries(plan, mc) {
     });
   }
 
+  const GLOSSARY_NAV = {
+    'term-irmaa-buffer': {
+      view: 'roth',
+      selector: '[data-term-help="term-irmaa-buffer"]',
+      phrases: ['irmaa buffer', 'what does irmaa buffer', 'surcharge cushion', '4000 buffer', '$4,000', 'medicare cliff'],
+      keywords: ['irmaa', 'buffer', 'cushion', '4000', 'surcharge', 'tier', 'lookback', 'medicare', 'part'],
+    },
+    'term-aca-cliff': {
+      view: 'medicare',
+      selector: '[data-term-help="term-aca-cliff"]',
+      phrases: ['aca cliff', '400% fpl', 'fpl cliff', 'pre-65 health subsidies'],
+      keywords: ['aca', 'fpl', '400%', 'cliff', 'subsidy', 'ptc', 'magi', 'poverty'],
+    },
+    'term-qcd': {
+      view: 'roth',
+      selector: '[data-term-help="term-qcd"]',
+      phrases: ['qualified charitable distribution', 'age 70.5 qcd', '70½ qcd'],
+      keywords: ['qcd', 'charitable', 'charity', 'rmd', '70½', '70.5', 'agi'],
+    },
+    'term-rbg': {
+      view: 'withdrawals',
+      selector: '[data-term-help="term-rbg"]',
+      phrases: ['risk based guardrails', 'risk-based guardrails', 'prosperity guardrail', 'preservation guardrail'],
+      keywords: ['rbg', 'guardrail', 'guardrails', 'prosperity', 'preservation', 'guyton', 'klinger', 'dynamic'],
+    },
+    'term-three-bucket': {
+      view: 'withdrawals',
+      selector: '[data-term-help="term-three-bucket"]',
+      phrases: ['3-bucket cash shield', 'three bucket', '3 bucket'],
+      keywords: ['bucket', '3-bucket', 'shield', 'cash', 'bear', 'sequence', 'downturn'],
+    },
+    'term-bond-tent': {
+      view: 'withdrawals',
+      selector: '[data-term-help="term-bond-tent"]',
+      phrases: ['bond tent', '5-year bond tent', 'glidepath ramp'],
+      keywords: ['bond', 'tent', 'glidepath', 'sequence', 'glide'],
+    },
+    'term-bucket1': {
+      view: 'withdrawals',
+      selector: '[data-term-help="term-bucket1"]',
+      phrases: ['bucket-1', 'bucket 1', 'shortfall guardrail', 'safe reserve'],
+      keywords: ['bucket-1', 'bucket1', 'shortfall', 'reserve', 'rebalance', 'rebalancing'],
+    },
+    'term-asset-location': {
+      view: 'withdrawals',
+      selector: '[data-term-help="term-asset-location"]',
+      phrases: ['asset location', 'tax alpha'],
+      keywords: ['asset', 'location', 'alpha', 'pre-tax', 'roth', 'brokerage', 'placement'],
+    },
+    'term-ltcg-harvest': {
+      view: 'plan',
+      planTab: 'accounts',
+      selector: '[data-term-help="term-ltcg-harvest"]',
+      phrases: ['0% ltcg', 'tax gain harvesting', 'cost basis %', 'gain harvesting'],
+      keywords: ['ltcg', 'harvest', 'harvesting', 'basis', 'capital', 'gains', 'step-up'],
+    },
+    'term-hsa-shoebox': {
+      view: 'medicare',
+      selector: '[data-term-help="term-hsa-shoebox"]',
+      phrases: ['hsa shoebox', 'receipt shoebox', '$0-magi bridge'],
+      keywords: ['hsa', 'shoebox', 'receipt', 'receipts', 'reimburse', 'magi'],
+    },
+    'term-heloc-bridge': {
+      view: 'medicare',
+      selector: '[data-term-help="term-heloc-bridge"]',
+      phrases: ['heloc arbitrage', 'heloc bridge', 'heloc vs aca'],
+      keywords: ['heloc', 'arbitrage', 'bridge', 'borrowing', 'equity'],
+    },
+    'term-rule-55': {
+      view: 'assumptions',
+      selector: '[data-term-help="term-rule-55"]',
+      phrases: ['rule of 55', '401k at 55'],
+      keywords: ['rule', '55', '401k', 'early', 'penalty', 'separation'],
+    },
+    'term-sepp-72t': {
+      view: 'assumptions',
+      selector: '[data-term-help="term-sepp-72t"]',
+      phrases: ['72(t)', '72t', 'sepp', 'substantially equal periodic'],
+      keywords: ['72(t)', '72t', 'sepp', 'periodic', 'early', 'ira', 'penalty'],
+    },
+    'term-roth-basis': {
+      view: 'assumptions',
+      selector: '[data-term-help="term-roth-basis"]',
+      phrases: ['roth contribution basis', 'roth 5-year rule', '5-year conversion'],
+      keywords: ['roth', 'basis', 'contributions', '5-year', 'ordering', 'ladder'],
+    },
+    'term-niit': {
+      view: 'cashflow',
+      selector: '[data-help="card-stacked-cf"]',
+      keywords: ['niit', '3.8%', 'investment', 'surtax', '250k', '200k'],
+      phrases: ['net investment income tax', '3.8% niit'],
+    },
+    'term-ss-torpedo': {
+      view: 'cashflow',
+      selector: '[data-help="card-stacked-cf"]',
+      keywords: ['torpedo', 'provisional', '85%', 'social', 'security'],
+      phrases: ['tax torpedo', 'provisional income', 'social security torpedo'],
+    },
+    'term-sec2-heir': {
+      view: 'overview',
+      selector: '[data-calc="kpi-heir"]',
+      keywords: ['secure', '10-year', 'heir', 'inheritance', 'stretch', 'step-up'],
+      phrases: ['secure 2.0', '10-year heir rule', 'heir tax'],
+    },
+    'term-sec1250': {
+      view: 'plan',
+      planTab: 'realestate',
+      selector: '[data-term-help="term-sec1250"]',
+      phrases: ['section 1250', 'depreciation recapture', '§1250', '1250 recapture'],
+      keywords: ['1250', 'recapture', 'depreciation', '25%', 'rental', 'sale'],
+    },
+    'term-spia-tips': {
+      view: 'assumptions',
+      selector: '[data-help="card-annuities"]',
+      phrases: ['spia', 'tips ladder', 'annuity'],
+      keywords: ['spia', 'tips', 'annuity', 'annuities', 'floor', 'pension'],
+    },
+    'term-obbba-senior': {
+      view: 'insights',
+      selector: '[data-term-help="term-obbba-senior"]',
+      phrases: ['obbba', 'senior deduction', '2029 sunset', '$6,000 senior'],
+      keywords: ['obbba', 'senior', '6000', 'deduction', '2029', '2030', 'sunset'],
+    },
+    'term-spending-smile': {
+      view: 'plan',
+      planTab: 'expenses',
+      selector: '[data-term-help="term-spending-smile"]',
+      phrases: ['spending smile', 'go-go', 'slow-go', 'no-go', 'blanchett'],
+      keywords: ['smile', 'go-go', 'slow-go', 'no-go', 'blanchett', 'aging'],
+    },
+    'term-widow-trap': {
+      view: 'insights',
+      selector: '[data-term-help="term-widow-trap"]',
+      phrases: ['widow tax trap', "widow's penalty", 'survivor penalty', 'qss'],
+      keywords: ['widow', 'widower', 'survivor', 'single', 'qss', 'trap', 'penalty'],
+    },
+  };
+
+  for (const [key, g] of Object.entries(TERM_GLOSSARY)) {
+    const nav = GLOSSARY_NAV[key] || { view: g.demoKey || 'overview', selector: null, phrases: [], keywords: [] };
+    let liveSteps = [g.rules, `Engine basis: ${g.basis}`];
+    if (typeof g.breakdown === 'function' && plan) {
+      try {
+        const bd = g.breakdown({ plan, mc });
+        if (bd?.rows?.length) {
+          liveSteps = [
+            ...bd.rows.slice(0, 3).map((r) => `${r.label}: ${r.value}`),
+            g.rules,
+          ];
+        }
+      } catch {
+        // Keep static rules if plan context is partial
+      }
+    }
+    entries.push({
+      id: key,
+      kind: 'calc',
+      icon: '📖',
+      badge: `Term Glossary · ${g.category}`,
+      title: g.title,
+      summary: `${g.tldr} ${g.meaning}`,
+      view: nav.view,
+      planTab: nav.planTab || null,
+      highlightSelector: nav.selector || `[data-term-help="${key}"]`,
+      calcKey: key,
+      demoKey: g.demoKey || null,
+      steps: liveSteps.filter(Boolean),
+      phrases: [g.title.toLowerCase(), ...(nav.phrases || [])],
+      keywords: [...new Set([...tokenize(g.title), ...tokenize(g.category), ...(nav.keywords || [])])],
+    });
+  }
+
   return entries;
 }
 
@@ -456,7 +629,10 @@ export function searchOverviewAssistant(rawQuery, plan, mc) {
     if (item.kind === 'goal' && /\b(goal|playbook|strategy|maximize|defuse|crash|retire early)\b/.test(qLower)) {
       score += 2;
     }
-    if (item.kind === 'calc' && /\b(how|calculat|formula|math|method|why|ci|wilson|geometric|median)\b/.test(qLower)) {
+    if (item.kind === 'calc' && /\b(how|calculat|formula|math|method|why|ci|wilson|geometric|median|what does|what is|mean|explain|define|glossary)\b/.test(qLower)) {
+      score += 4;
+    }
+    if (item.id?.startsWith('term-') && /\b(what does|what is|mean|meaning|explain|define|buffer|cliff|torpedo|recapture|sepp|shoebox|obbba|niit|qcd)\b/.test(qLower)) {
       score += 4;
     }
 

@@ -13,6 +13,7 @@ import { resolveWithdrawalConfig } from '../../data/defaults.js';
 import { buildSocialSecurityHeatmap } from '../../engine/socialSecurity.js';
 import { renderGlidePathChart } from '../../charts/svgCharts.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
+import { termInfoBtn } from '../termGlossary.js';
 import { captureAdvisorSnapshot, showChoiceAdvisor } from '../choiceAdvisor.js';
 
 export function renderWithdrawalsView(root, store) {
@@ -97,7 +98,7 @@ export function renderWithdrawalsView(root, store) {
     <div class="card" data-help="card-spending-policy">
       <div class="card-header">
         <div>
-          <h2 class="card-title">1. Dynamic Spending Policy &amp; Risk-Based Guardrails <span class="badge badge-green" style="margin-left:6px">HOW MUCH to Spend</span> <span class="hh-q">?</span></h2>
+          <h2 class="card-title">1. Dynamic Spending Policy &amp; Risk-Based Guardrails ${termInfoBtn('term-rbg', 'Explain Risk-Based Guardrails')} <span class="badge badge-green" style="margin-left:6px">HOW MUCH to Spend</span> <span class="hh-q">?</span></h2>
           <p class="card-subtitle">Unlike static withdrawal-rate rules (Guyton-Klinger), <strong>Risk-Based Guardrails</strong> anchor spending to your live remaining-horizon Probability of Success — accounting for future Social Security, pensions, rental payoffs &amp; shortening lifespan.</p>
         </div>
         <span class="badge ${wdCfg.spendingPolicy === 'risk_based_guardrails' ? 'badge-green' : 'badge-blue'}">
@@ -311,7 +312,7 @@ export function renderWithdrawalsView(root, store) {
       <div class="callout ${b1.zone === 'safe' ? 'callout-green' : ''}" style="margin-bottom:14px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <div>
-            <strong>Bucket-1 Safe Reserve (Bonds + Cash at Age ${b1.anchorAge}): ${b1.bucket1Pct}%</strong>
+            <strong>Bucket-1 Safe Reserve (Bonds + Cash at Age ${b1.anchorAge}): ${b1.bucket1Pct}%</strong> ${termInfoBtn('term-bucket1', 'Explain Bucket-1 Shortfall Guardrail')}
             · Covers <strong>${b1.bucket1Years >= 99 ? '99+' : b1.bucket1Years} yrs</strong> of <strong>${esc(fmtCompact(b1.shortfallReal))}/yr</strong> portfolio shortfall
             <span class="muted-sm">(Guardrail corridor: 5–8 yrs · Safe ≤${b1.safeMax}%, Caution ≤${b1.cautionMax}% at age ${b1.anchorAge})</span>
           </div>
@@ -332,7 +333,7 @@ export function renderWithdrawalsView(root, store) {
         <div class="field"><label>Retirement Target Equities (%)</label><input id="wm-eq" type="number" min="20" max="90" step="5" value="${plan.portfolio.targetEquityPct}" /></div>
         <div class="field"><label>Maintain Until Age</label><input id="wm-until" type="number" min="65" max="100" value="${plan.portfolio.maintainUntilAge}" /></div>
         <div class="field">
-          <label for="wm-rebalance-mode">Rebalancing Rule</label>
+          <label for="wm-rebalance-mode">Rebalancing Rule ${termInfoBtn('term-bucket1', 'Explain Shortfall-Guardrail Rebalancing')}</label>
           <select id="wm-rebalance-mode">
             <option value="fixed_mix" ${(plan.portfolio.rebalanceMode || 'fixed_mix') === 'fixed_mix' ? 'selected' : ''}>Fixed % Rebalancing</option>
             <option value="shortfall_guardrails" ${plan.portfolio.rebalanceMode === 'shortfall_guardrails' ? 'selected' : ''}>Bucket-1 Shortfall Guardrails (5–8 Yr)</option>
@@ -340,9 +341,9 @@ export function renderWithdrawalsView(root, store) {
         </div>
         <div class="field">
           <label>Bond Tent &amp; Glide Buffers</label>
-          <label class="check-row" style="margin-top:4px"><input id="wm-tent-on" type="checkbox" ${plan.portfolio.useBondTent ? 'checked' : ''} /> 5-Yr Bond Tent (+${plan.portfolio.bondTentExtraBondsPct}%)</label>
-          <label class="check-row" style="margin-top:4px"><input id="wm-glide-5yr" type="checkbox" ${plan.portfolio.preRetireGlide5Yr ? 'checked' : ''} /> 5-Yr Pre-Retire Glide</label>
-          <label class="check-row" style="margin-top:4px"><input id="wm-3bucket-on" type="checkbox" ${wdCfg.threeBucketShield ? 'checked' : ''} /> 3-Bucket Cash Shield (2-Yr Cash)</label>
+          <label class="check-row" style="margin-top:4px"><input id="wm-tent-on" type="checkbox" ${plan.portfolio.useBondTent ? 'checked' : ''} /> <span>5-Yr Bond Tent (+${plan.portfolio.bondTentExtraBondsPct}%) ${termInfoBtn('term-bond-tent', 'Explain 5-Yr Bond Tent')}</span></label>
+          <label class="check-row" style="margin-top:4px"><input id="wm-glide-5yr" type="checkbox" ${plan.portfolio.preRetireGlide5Yr ? 'checked' : ''} /> <span>5-Yr Pre-Retire Glide</span></label>
+          <label class="check-row" style="margin-top:4px"><input id="wm-3bucket-on" type="checkbox" ${wdCfg.threeBucketShield ? 'checked' : ''} /> <span>3-Bucket Cash Shield (2-Yr Cash) ${termInfoBtn('term-three-bucket', 'Explain 3-Bucket Cash Shield')}</span></label>
         </div>
       </div>
       <div class="form-grid-4" style="margin-top:8px">
@@ -359,7 +360,7 @@ export function renderWithdrawalsView(root, store) {
     <div class="card" data-help="card-asset-loc">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Asset Location Tax-Alpha Advisor <span class="hh-q">?</span></h2>
+          <h2 class="card-title">Asset Location Tax-Alpha Advisor ${termInfoBtn('term-asset-location', 'Explain Asset Location Tax Alpha')} <span class="hh-q">?</span></h2>
           <p class="card-subtitle">Places tax-inefficient bonds in Pre-Tax and highest-growth equities in Roth &amp; HSA.</p>
         </div>
         <span class="badge badge-green">Est. Tax Alpha: +${esc(fmtMoney(loc.estimatedAnnualTaxAlpha))}/yr (~${esc(fmtCompact(loc.tenYearCompoundedAlpha))} / 10 yrs)</span>

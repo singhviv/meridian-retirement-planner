@@ -13,6 +13,7 @@ import {
 import { getAnnualSsBenefit } from '../../engine/socialSecurity.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
 import { renderAssumptionsView } from './assumptionsView.js';
+import { termInfoBtn } from '../termGlossary.js';
 
 const PLAN_TABS = [
   { id: 'household', label: '1. Household & Location', help: 'tab-household' },
@@ -522,7 +523,7 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
       <div class="card" data-calc="plan-smile">
         <div class="card-header">
           <div>
-            <h2 class="card-title">How Spending Trends With Age ("Spending Smile")</h2>
+            <h2 class="card-title">How Spending Trends With Age ("Spending Smile") ${termInfoBtn('term-spending-smile', 'Explain Spending Smile')}</h2>
             <p class="card-subtitle">Research by David Blanchett shows real retirement spending rises early (Go-Go travel), dips mid-retirement (Slow-Go), and shifts toward healthcare late in life.</p>
           </div>
         </div>
@@ -682,7 +683,7 @@ function renderAccountsTab(plan, eff) {
               <td><input class="input-inline" type="number" min="0" step="any" data-bind-num="accounts.brokerage" value="${a.brokerage}" /></td>
               <td>
                 <div style="display:flex;align-items:center;gap:6px">
-                  <span class="muted-sm">Cost Basis %</span>
+                  <span class="muted-sm">Cost Basis % ${termInfoBtn('term-ltcg-harvest', 'Explain Cost Basis % & 0% LTCG')}</span>
                   <input class="input-inline" style="width:74px" type="number" min="0" max="100" data-bind-num="accounts.brokerageBasisPct" value="${a.brokerageBasisPct}" />
                 </div>
               </td>
@@ -967,7 +968,7 @@ function renderRealEstateTab(plan) {
                         <div class="field"><label>Repairs &amp; CapEx / Yr ($)</label><input type="number" step="200" data-rent-exp="${idx}" data-field="repairs" value="${r.expenseBreakdown.repairs}" /></div>
                         <div class="field"><label>Property Mgmt / Yr ($)</label><input type="number" step="100" data-rent-exp="${idx}" data-field="management" value="${r.expenseBreakdown.management}" /><span class="field-hint">${mgmtPct.toFixed(1)}% of gross rent</span></div>
                         <div class="field"><label>Utilities &amp; Other / Yr ($)</label><input type="number" step="100" data-rent-exp="${idx}" data-field="utilities" value="${r.expenseBreakdown.utilities}" /></div>
-                        <div class="field"><label>Optional Sell Age (0=Keep)</label><input type="number" min="0" max="100" data-rent-num="${idx}" data-field="sellAge" value="${r.sellAge || 0}" /></div>
+                        <div class="field"><label>Optional Sell Age (0=Keep)</label><input type="number" min="0" max="100" data-rent-num="${idx}" data-field="sellAge" value="${r.sellAge || 0}" /><span class="field-hint">Triggers §1250 recapture ${termInfoBtn('term-sec1250', 'Explain Section 1250 depreciation recapture')}</span></div>
                         <div class="field" style="grid-column:span 4"><label>Direct Zillow URL (Optional)</label><input placeholder="https://zillow.com/..." data-rent="${idx}" data-field="zillowUrl" value="${esc(r.zillowUrl || '')}" /></div>
                       </div>
                     </div>

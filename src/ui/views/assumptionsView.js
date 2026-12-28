@@ -11,6 +11,7 @@ import { MARKET_ASSUMPTIONS } from '../../data/historicalReturns.js';
 import { MC_RETURN_MODELS } from '../../engine/monteCarlo.js';
 import { parseAccountsCsv } from '../../engine/insights.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
+import { termInfoBtn } from '../termGlossary.js';
 
 let csvPreview = null;
 
@@ -91,11 +92,11 @@ export function renderAssumptionsView(root, store, opts = {}) {
       ${numField(plan, 'strategy.ssHaircutPct', 'Social Security cut (%)', 'Trustees project ~23% if Congress does nothing.', 'step="1" min="0" max="50"')}
       ${numField(plan, 'strategy.ssHaircutYear', 'Cut starts in year', '', 'step="1" min="2027" max="2045"')}
       ${numField(plan, 'strategy.ssColaRate', 'Custom SS COLA (decimal, e.g. 0.02)', 'Applied post-claim only when Custom COLA is selected.', 'step="0.002" min="0" max="0.08"')}
-      ${numField(plan, 'accounts.rothBasisPct', 'Roth balance that is contributions (%)', 'Withdrawable any time tax- & penalty-free.', 'step="1" min="0" max="100"')}
+      ${numField(plan, 'accounts.rothBasisPct', 'Roth balance that is contributions (%)', `Withdrawable any time tax- &amp; penalty-free. ${termInfoBtn('term-roth-basis', 'Explain Roth contribution basis & 5-year clock')}`, 'step="1" min="0" max="100"')}
       ${numField(plan, 'accounts.jointSplitPrimaryPct', `"Joint" IRA/Roth attributed to ${pName} (%)`, 'Drives per-owner RMD and 59½ timing.', 'step="5" min="0" max="100"')}
     </div>
-    ${checkField(plan, 'strategy.ltcgHarvest', 'Harvest gains in the 0% federal LTCG bracket each year (skipped on ACA, capped below IRMAA)')}
-    <h3 style="margin:14px 0 6px;font-size:14px">Early-access rules (before 59½)</h3>
+    ${checkField(plan, 'strategy.ltcgHarvest', `Harvest gains in the 0% federal LTCG bracket each year (skipped on ACA, capped below IRMAA) ${termInfoBtn('term-ltcg-harvest', 'Explain 0% LTCG Gain Harvesting')}`)}
+    <h3 style="margin:14px 0 6px;font-size:14px">Early-access rules (before 59½) ${termInfoBtn('term-rule-55', 'Explain Rule of 55')} ${termInfoBtn('term-sepp-72t', 'Explain 72(t) SEPP')}</h3>
     <div class="form-grid-2">
       <div>${checkField(plan, 'household.primary.ruleOf55', `${pName}: Rule of 55 (left employer at 55+)`)}
         ${numField(plan, 'household.primary.sepp72tAnnual', `${pName}: 72(t) SEPP $/yr`, '', 'step="1000" min="0"')}</div>

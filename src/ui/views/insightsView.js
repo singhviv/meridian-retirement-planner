@@ -1,6 +1,7 @@
 import { esc, fmtCompact } from '../format.js';
 import { buildSensitivityTornado, optimizeRothConversions, analyzeWidowPenalty, compareTaxLawScenarios } from '../../engine/insights.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
+import { termInfoBtn } from '../termGlossary.js';
 
 let tornadoMetric = 'heirReal';
 let optimizerResult = null;
@@ -100,7 +101,7 @@ export function renderInsightsView(root, store) {
     <div class="grid-2">
       <div class="card" data-help="card-widow-penalty">
         <div class="card-header"><div>
-          <h2 class="card-title">Widow(er)'s tax penalty <span class="hh-q">?</span></h2>
+          <h2 class="card-title">Widow(er)'s tax penalty ${termInfoBtn('term-widow-trap', "Explain Widow's Tax Trap")} <span class="hh-q">?</span></h2>
           <p class="card-subtitle">${widow.applicable ? `If ${esc(widow.deceasedName)} dies when ${esc(widow.survivorName)} is ${widow.deathAge}, the survivor files Single on nearly the same income — narrower brackets, half the IRMAA threshold.` : 'Applies to married households.'}</p>
         </div></div>
         ${widow.applicable ? `
@@ -115,7 +116,7 @@ export function renderInsightsView(root, store) {
 
       <div class="card" data-help="card-tax-law">
         <div class="card-header"><div>
-          <h2 class="card-title">Tax-law risk: what if rates rise in 2030? <span class="hh-q">?</span></h2>
+          <h2 class="card-title">Tax-law risk: what if rates rise in 2030? ${termInfoBtn('term-obbba-senior', 'Explain OBBBA & 2029/2030 tax-law risk')} <span class="hh-q">?</span></h2>
           <p class="card-subtitle">Heirs' inheritance under current law vs. every bracket above 10% rising 3 points from 2030.</p>
         </div></div>
         <div class="table-wrap"><table class="data-table compact">

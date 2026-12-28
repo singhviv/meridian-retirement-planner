@@ -3,6 +3,7 @@ import { getDemoVideoForView, DEMO_VIDEOS } from '../data/demoVideos.js';
 import { getOperatingExpenseTotal, resolveWithdrawalConfig } from '../data/defaults.js';
 import { runHistoricalCrashStressTests } from '../engine/monteCarlo.js';
 import { analyzeWidowTaxTrap, ROTH_POLICIES, DRAWDOWN_ORDERS, SPENDING_POLICIES } from '../engine/optimizers.js';
+import { TERM_GLOSSARY, matchGlossaryTerm } from './termGlossary.js';
 
 function hhAmt(realVal, inflFactor, dm) {
   return displayAmount(realVal || 0, inflFactor || 1, dm || 'today');
@@ -952,19 +953,40 @@ const HELP_CATALOG = {
     basis: 'upsertAuthorizedUser() · state.js',
     demoKey: 'overview',
   },
+  ...TERM_GLOSSARY,
 };
 
-// Contextual fallback when hovering over ANY form field, slider, table, or card in Hover Help Mode
+// Contextual fallback when hovering over ANY form field, checkbox, table header, slider, or card in Hover Help Mode
 function buildContextualFallback(el, store) {
   const view = store.activeView || 'overview';
   const planTab = store.activePlanTab || 'household';
   const demo = getDemoVideoForView(view, planTab);
+
+  // 0. Check table header / badge directly against financial term glossary
+  if (el.matches('th, .badge')) {
+    const rawTxt = el.textContent?.trim() || '';
+    const gTerm = matchGlossaryTerm(rawTxt, el.id || '');
+    if (gTerm) return gTerm;
+    return null;
+  }
+
+  // 0b. Checkbox rows (.check-row)
+  const checkRow = el.closest('.check-row');
+  if (checkRow && !checkRow.closest('.field')) {
+    const rawTxt = checkRow.textContent?.trim() || '';
+    const idHint = checkRow.querySelector('input')?.id || '';
+    const gTerm = matchGlossaryTerm(rawTxt, idHint);
+    if (gTerm) return gTerm;
+  }
 
   // 1. Form field (.field)
   const field = el.closest('.field');
   if (field) {
     const label = field.querySelector('label')?.textContent?.trim() || 'Plan Input';
     const hint = field.querySelector('.field-hint')?.textContent?.trim() || '';
+    const idHint = field.querySelector('input, select')?.id || field.querySelector('[data-bind-num],[data-path]')?.getAttribute('data-bind-num') || '';
+    const gTerm = matchGlossaryTerm(`${label} ${hint}`, idHint);
+    if (gTerm) return gTerm;
     const cardTitle = field.closest('.card')?.querySelector('.card-title')?.textContent?.trim() || 'Your Plan';
     return {
       title: label,
@@ -981,6 +1003,8 @@ function buildContextualFallback(el, store) {
   const slider = el.closest('.slider-group');
   if (slider) {
     const label = slider.querySelector('.slider-header span')?.textContent?.trim() || 'Interactive Lever';
+    const gTerm = matchGlossaryTerm(label, slider.querySelector('input')?.id || '');
+    if (gTerm) return gTerm;
     const val = slider.querySelector('.slider-header strong')?.textContent?.trim() || '';
     return {
       title: `${label}${val ? ` (${val})` : ''}`,
@@ -998,6 +1022,8 @@ function buildContextualFallback(el, store) {
   if (card) {
     const title = card.querySelector('.card-title, h4, h3')?.textContent?.trim() || 'Workspace Panel';
     const sub = card.querySelector('.card-subtitle, .muted-sm')?.textContent?.trim() || '';
+    const gTerm = matchGlossaryTerm(`${title} ${sub}`, card.id || '');
+    if (gTerm) return gTerm;
     return {
       title,
       category: view.toUpperCase(),
@@ -1017,12 +1043,21 @@ export function initHoverHelp(store) {
   if (!card) return;
   let hideTimer = null;
   let activeHoverEl = null;
+  let pinnedByClick = false;
 
   const clearHighlight = () => {
     if (activeHoverEl) {
       activeHoverEl.classList.remove('hh-hovered');
       activeHoverEl = null;
     }
+  };
+
+  const closeCard = () => {
+    clearTimeout(hideTimer);
+    pinnedByClick = false;
+    card.dataset.termPinned = '';
+    card.hidden = true;
+    clearHighlight();
   };
 
   const renderTooltip = (targetEl, entry) => {
@@ -1101,12 +1136,10 @@ export function initHoverHelp(store) {
       </a>
     `;
 
-    card.querySelector('.help-close-btn')?.addEventListener('click', () => {
-      card.hidden = true;
-      clearHighlight();
-    });
+    card.querySelector('.help-close-btn')?.addEventListener('click', closeCard);
 
     card.style.maxHeight = '';
+    card.dataset.termPinned = pinnedByClick && targetEl?.hasAttribute?.('data-term-help') ? 'true' : '';
     card.hidden = false;
 
     if (window.innerWidth <= 780) {
@@ -1147,6 +1180,15 @@ export function initHoverHelp(store) {
   };
 
   const inspectEl = (target) => {
+    const termBtn = target.closest('[data-term-help]');
+    if (termBtn) {
+      const key = termBtn.getAttribute('data-term-help');
+      const entry = HELP_CATALOG[key];
+      if (entry) {
+        renderTooltip(termBtn, entry);
+        return true;
+      }
+    }
     const explicit = target.closest('[data-help]');
     if (explicit) {
       const key = explicit.getAttribute('data-help');
@@ -1156,7 +1198,7 @@ export function initHoverHelp(store) {
         return true;
       }
     }
-    const fallbackTarget = target.closest('.field, .slider-group, .strategy-card, .card');
+    const fallbackTarget = target.closest('.field, .check-row, th, .badge, .slider-group, .strategy-card, .card');
     if (fallbackTarget) {
       const fb = buildContextualFallback(fallbackTarget, store);
       if (fb) {
@@ -1168,6 +1210,7 @@ export function initHoverHelp(store) {
   };
 
   const scheduleHide = () => {
+    if (pinnedByClick) return;
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
       card.hidden = true;
@@ -1176,16 +1219,44 @@ export function initHoverHelp(store) {
   };
 
   document.addEventListener('mouseover', (e) => {
-    if (!store.hoverHelp) return;
     if (window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches) return;
     if (card.contains(e.target)) return;
+    const termBtn = e.target.closest('[data-term-help]');
+    if (termBtn) {
+      const entry = HELP_CATALOG[termBtn.getAttribute('data-term-help')];
+      if (entry) {
+        pinnedByClick = false;
+        renderTooltip(termBtn, entry);
+      }
+      return;
+    }
+    if (!store.hoverHelp) return;
     inspectEl(e.target);
   });
 
-  // Tap-to-inspect on iPhone / touch devices
+  // Always-on click/tap for inline ⓘ financial term badges + Tap-to-inspect on iPhone in Hover Help mode
   document.addEventListener('click', (e) => {
-    if (!store.hoverHelp) return;
+    const termBtn = e.target.closest('[data-term-help]');
+    if (termBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const entry = HELP_CATALOG[termBtn.getAttribute('data-term-help')];
+      if (entry) {
+        if (!card.hidden && activeHoverEl === termBtn && pinnedByClick) {
+          closeCard();
+        } else {
+          pinnedByClick = true;
+          renderTooltip(termBtn, entry);
+        }
+      }
+      return;
+    }
     if (card.contains(e.target)) return;
+    if (pinnedByClick && !card.hidden) {
+      closeCard();
+      return;
+    }
+    if (!store.hoverHelp) return;
     const isTouchCtx = window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches;
     if (!isTouchCtx) return;
     if (e.target.closest('.topbar, .mobile-tabbar, .sidebar, .tabs, .watch-demo-btn, a[href], #hover-help-banner')) return;
@@ -1194,17 +1265,16 @@ export function initHoverHelp(store) {
     if (inspectEl(e.target)) {
       e.preventDefault();
     } else {
-      card.hidden = true;
-      clearHighlight();
+      closeCard();
     }
   });
 
   document.addEventListener('mouseout', (e) => {
-    if (!store.hoverHelp) return;
     if (window.innerWidth <= 780 || window.matchMedia?.('(hover: none)')?.matches) return;
     const next = e.relatedTarget;
     if (next && card.contains(next)) return;
     if (activeHoverEl && next && activeHoverEl.contains(next)) return;
+    if (!store.hoverHelp && !activeHoverEl?.hasAttribute?.('data-term-help')) return;
     scheduleHide();
   });
 
@@ -1214,8 +1284,12 @@ export function initHoverHelp(store) {
     scheduleHide();
   });
 
-  // '?' keyboard shortcut to toggle Hover Help mode (when not typing in an input)
+  // '?' keyboard shortcut to toggle Hover Help mode; Escape closes pinned glossary card
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !card.hidden) {
+      closeCard();
+      return;
+    }
     if (e.key === '?' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
       e.preventDefault();
       store.toggleHoverHelp();

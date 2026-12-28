@@ -2,6 +2,7 @@ import { esc, fmtCompact, fmtMoney, displayFromNominal } from '../format.js';
 import { compareRothPolicies, analyzeRothTaxFundingStrategies, ROTH_POLICIES } from '../../engine/optimizers.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
 import { captureAdvisorSnapshot, showChoiceAdvisor } from '../choiceAdvisor.js';
+import { termInfoBtn } from '../termGlossary.js';
 
 export function renderRothView(root, store) {
   const plan = store.activePlan;
@@ -222,28 +223,28 @@ export function renderRothView(root, store) {
             </select>
           </div>
           <div class="field">
-            <label for="roth-irmaa-buf">${isStreamlined ? 'Medicare Surcharge Cushion ($)' : 'IRMAA Cliff Safety Buffer ($)'}</label>
+            <label for="roth-irmaa-buf">${isStreamlined ? 'Medicare Surcharge Cushion ($)' : 'IRMAA Cliff Safety Buffer ($)'} ${termInfoBtn('term-irmaa-buffer', 'Explain IRMAA safety buffer')}</label>
             <input id="roth-irmaa-buf" type="number" step="500" min="0" max="25000" value="${plan.strategy.irmaaBuffer}" />
             <span class="field-hint">Cushion below Tier 1/2 Medicare surcharge cliff for year-end dividends.</span>
           </div>
         </div>
         <label class="check-row" style="margin-top:10px">
           <input type="checkbox" id="roth-aca-guard" ${plan.strategy.acaCliffGuard ? 'checked' : ''} />
-          <span><strong>${isStreamlined ? 'Protect Pre-65 Health Subsidies (ACA 400% FPL)' : 'ACA 400% FPL Cliff Guard (Pre-65)'}:</strong> Cap voluntary Roth conversions below 400% FPL (exact annual limits appear in <strong>ACA Room (&lt;65)</strong> below; does not restrict baseline income or spending draws).</span>
+          <span><strong>${isStreamlined ? 'Protect Pre-65 Health Subsidies (ACA 400% FPL)' : 'ACA 400% FPL Cliff Guard (Pre-65)'} ${termInfoBtn('term-aca-cliff', 'Explain 400% FPL ACA Cliff')}:</strong> Cap voluntary Roth conversions below 400% FPL (exact annual limits appear in <strong>ACA Room (&lt;65)</strong> below; does not restrict baseline income or spending draws).</span>
         </label>
       </div>
 
       <div class="card" data-calc="card-roth-window">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Conversion Window &amp; Age 70½ QCDs <span class="hh-q">?</span></h2>
+            <h2 class="card-title">Conversion Window &amp; Age 70½ QCDs ${termInfoBtn('term-qcd', 'Explain Age 70½ QCDs')} <span class="hh-q">?</span></h2>
             <p class="card-subtitle">Target early-retirement gap years before RMDs start, and offset RMDs with tax-free QCDs.</p>
           </div>
         </div>
         <div class="form-grid-3">
           <div class="field"><label>Start Age</label><input id="roth-start" type="number" min="45" max="80" value="${plan.strategy.rothStartAge}" /></div>
           <div class="field"><label>End Age</label><input id="roth-end" type="number" min="50" max="85" value="${plan.strategy.rothEndAge}" /></div>
-          <div class="field"><label>Annual QCD @ 70½+ ($)</label><input id="roth-qcd" type="number" min="0" max="111000" step="1000" value="${plan.strategy.qcdAnnual}" /></div>
+          <div class="field"><label>Annual QCD @ 70½+ ($) ${termInfoBtn('term-qcd', 'Explain Qualified Charitable Distributions')}</label><input id="roth-qcd" type="number" min="0" max="111000" step="1000" value="${plan.strategy.qcdAnnual}" /></div>
         </div>
         <p class="muted-sm" style="margin-top:10px">Qualified Charitable Distributions (QCDs) transfer directly from Pre-Tax IRAs to 501(c)(3) charities starting at age 70½, satisfying RMDs with zero AGI or Medicare surcharge impact.</p>
       </div>

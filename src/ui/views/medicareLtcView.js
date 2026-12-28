@@ -2,6 +2,7 @@ import { esc, fmtCompact, fmtMoney, displayFromNominal } from '../format.js';
 import { analyzeMedicareBridge, analyzeLtcOptions } from '../../engine/optimizers.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
 import { createHsaReceiptsDriveFolder } from '../../firebase.js';
+import { termInfoBtn } from '../termGlossary.js';
 
 let healthCostScope = 'joint'; // 'joint' (both spouses / household) | 'per_adult'
 let driveFolderNotice = null; // { kind: 'ok'|'warn'|'err', text: string }
@@ -153,7 +154,7 @@ export function renderMedicareLtcView(root, store) {
                 }
                 <label class="check-row" style="background:var(--accent-soft);padding:6px 12px;border-radius:9px;border:1px solid var(--accent-border)" title="Caps voluntary Roth conversions below 400% FPL (shown in Roth Conv. & Roth Tax Map → ACA Room)">
                   <input type="checkbox" id="aca-cliff-guard-toggle" ${guardOn ? 'checked' : ''} />
-                  <strong>Cap Pre-65 Roth Conversions Under 400% FPL</strong>
+                  <strong>Cap Pre-65 Roth Conversions Under 400% FPL</strong> ${termInfoBtn('term-aca-cliff', 'Explain ACA 400% FPL Cliff')}
                 </label>
               </div>
             </div>
@@ -264,7 +265,7 @@ export function renderMedicareLtcView(root, store) {
             <div class="grid-2" style="margin-top:14px">
               <div class="callout" style="margin:0">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                  <strong>HSA “Receipt Shoebox” ($0-MAGI Bridge)</strong>
+                  <strong>HSA “Receipt Shoebox” ($0-MAGI Bridge) ${termInfoBtn('term-hsa-shoebox', 'Explain HSA Receipt Shoebox')}</strong>
                   <span class="badge badge-purple">${esc(fmtMoney(plan.accounts.hsaShoeboxReceipts || 0))} Saved</span>
                 </div>
                 <p class="muted-sm" style="margin:6px 0 8px">
@@ -308,7 +309,7 @@ export function renderMedicareLtcView(root, store) {
 
               <div class="callout ${bridge.helocComparison?.worthConsidering ? 'callout-green' : ''}" style="margin:0">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                  <strong>HELOC vs. ACA 400% FPL Cliff Arbitrage</strong>
+                  <strong>HELOC vs. ACA 400% FPL Cliff Arbitrage ${termInfoBtn('term-heloc-bridge', 'Explain HELOC vs ACA arbitrage')}</strong>
                   <span class="badge ${bridge.helocComparison?.worthConsidering ? 'badge-green' : 'badge-blue'}">
                     ${bridge.helocComparison?.netArbitrageReal > 0 ? `+${esc(fmtCompact(bridge.helocComparison.netArbitrageReal))} Net Saved` : 'No Cliff Benefit Needed'}
                   </span>
