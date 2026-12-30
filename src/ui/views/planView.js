@@ -768,8 +768,83 @@ function renderAccountsTab(plan, eff) {
   `;
 
   const ownerLabels = new Map(ownerOpts.map((o) => [o.value, o.label]));
+  const holdings = Array.isArray(pf.holdings) ? pf.holdings : [];
+  const hSum = holdings.length ? summarizeHoldings(holdings) : null;
 
   return `
+    <div class="card" id="card-holdings-import" data-calc="plan-holdings-csv">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Security-First Holdings Import (Google Sheets / Excel → Auto-Apply)</h2>
+          <p class="card-subtitle"><strong>Step 1 — Get a private copy:</strong> Open your own Google Sheet (live <code>=GOOGLEFINANCE</code> prices) or download Excel. <strong>Step 2 — Bring it back (auto-applies):</strong> Upload <code>.xlsx</code> / <code>.csv</code> or paste rows from your sheet.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn btn-sm btn-secondary" id="btn-copy-gsheet-holdings" href="${HOLDINGS_TEMPLATE_COPY_URL}" target="_blank" rel="noopener noreferrer">📑 1. Make Google Sheet Copy ↗</a>
+          <a class="btn btn-sm btn-secondary" id="btn-dl-holdings-tpl" href="${HOLDINGS_TEMPLATE_DOWNLOAD_XLSX_URL}" target="_blank" rel="noopener noreferrer" download="Family-Assets-Snapshot-Copy.xlsx">↓ 1. Download Excel Copy (.xlsx)</a>
+          <label class="btn btn-sm btn-primary" style="cursor:pointer;margin:0">
+            ↑ 2. Upload .xlsx / .csv
+            <input type="file" id="holdings-csv-file" accept=".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
+          </label>
+        </div>
+      </div>
+      <details id="holdings-paste-box" ${_holdingsPasteOpen ? 'open' : ''} style="margin-bottom:6px">
+        <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--accent)">Or Paste Straight From Google Sheets / Excel (Ctrl+A → Ctrl+C → Ctrl+V Auto-Applies)</summary>
+        <div style="margin-top:8px">
+          <textarea id="holdings-csv-text" rows="3" style="width:100%;font-family:var(--mono);font-size:12px" placeholder="Fastest (no file export): Copy rows in your Google Sheet or Excel copy (Ctrl+A → Ctrl+C) and paste (Ctrl+V) here — balances &amp; mix apply automatically!"></textarea>
+          <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-xs btn-secondary" id="btn-load-sample-holdings">Test Sample Data</button>
+            <button type="button" class="btn btn-xs btn-primary" id="btn-parse-holdings-paste">Apply Pasted Rows</button>
+          </div>
+        </div>
+      </details>
+      <div id="holdings-import-status" class="muted-sm"></div>
+      ${
+        hSum && holdings.length
+          ? `
+          <div class="callout callout-blue" style="margin:10px 0">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+              <div>
+                <strong>✓ ${holdings.length} Holdings Applied</strong> (${hSum.recognizedCount} recognized tickers) ·
+                Total: <strong>${esc(fmtMoney(hSum.totalInvestable))}</strong> ·
+                Inferred Mix: <strong>${hSum.allocationPct.equityPct}% Eq / ${hSum.allocationPct.bondPct}% Bond / ${hSum.allocationPct.cashPct}% Cash</strong> ·
+                Implied Return: <strong>${hSum.impliedNominalReturnPct}%</strong> (Vol ${hSum.impliedVolatilityPct}%)
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-xs btn-secondary" id="btn-apply-holdings">Re-Sync Balances &amp; Mix</button>
+                <button type="button" class="btn btn-xs btn-danger-soft" id="btn-clear-holdings">Clear Holdings</button>
+              </div>
+            </div>
+          </div>
+          ${
+            hSum.assetLocationFindings.length
+              ? `<div class="callout callout-amber" style="margin-bottom:10px">${hSum.assetLocationFindings.map((f) => `<div>• ${esc(f?.msg || f)}</div>`).join('')}</div>`
+              : ''
+          }
+          <div class="table-wrap" style="max-height:240px;overflow:auto">
+            <table class="data-table">
+              <thead><tr><th>Owner</th><th>Account</th><th>Tax Bucket</th><th>Ticker</th><th>Asset Type</th><th class="num">Balance ($)</th><th class="num">Cost Basis ($)</th></tr></thead>
+              <tbody>
+                ${holdings
+                  .map(
+                    (h) => `
+                  <tr>
+                    <td>${esc(h.owner)}</td>
+                    <td>${esc(h.accountName || h.accountType)}</td>
+                    <td>${esc(h.taxTreatment)}</td>
+                    <td class="mono"><strong>${esc(h.ticker)}</strong>${h.recognized ? '' : ' <span class="muted-sm">(est.)</span>'}</td>
+                    <td>${esc(h.assetType)}</td>
+                    <td class="num">${esc(fmtMoney(h.balance))}</td>
+                    <td class="num">${esc(fmtMoney(h.costBasis))}</td>
+                  </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`
+          : ''
+      }
+    </div>
+
     <div class="card" data-calc="plan-accounts">
       <div class="card-header">
         <div>
@@ -975,84 +1050,6 @@ function renderAccountsTab(plan, eff) {
         <label class="check-row"><input type="checkbox" id="pf-acct-rev-glide" ${pf.reverseGlideOnFloor ? 'checked' : ''} /> Reverse Glide Path (shift to ${Math.round(pf.reverseGlideEquityPct ?? 75)}% equities once SS/Pension cover &ge;${Math.round(pf.reverseGlideFloorPct ?? 60)}% spending)</label>
       </div>
     </div>
-
-    ${(() => {
-      const holdings = Array.isArray(pf.holdings) ? pf.holdings : [];
-      const hSum = holdings.length ? summarizeHoldings(holdings) : null;
-      return `
-      <div class="card" id="card-holdings-import" data-calc="plan-holdings-csv">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Security-First Holdings Import (Google Sheets / Excel → Auto-Apply)</h2>
-            <p class="card-subtitle"><strong>Step 1 — Get a private copy:</strong> Open your own Google Sheet (live <code>=GOOGLEFINANCE</code> prices) or download Excel. <strong>Step 2 — Bring it back (auto-applies):</strong> Press <code>Ctrl+A → Ctrl+C</code> in your sheet and paste below, or upload <code>.xlsx</code> / <code>.csv</code> directly.</p>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <a class="btn btn-sm btn-secondary" id="btn-copy-gsheet-holdings" href="${HOLDINGS_TEMPLATE_COPY_URL}" target="_blank" rel="noopener noreferrer">📑 1. Make Google Sheet Copy ↗</a>
-            <a class="btn btn-sm btn-secondary" id="btn-dl-holdings-tpl" href="${HOLDINGS_TEMPLATE_DOWNLOAD_XLSX_URL}" target="_blank" rel="noopener noreferrer" download="Family-Assets-Snapshot-Copy.xlsx">↓ 1. Download Excel Copy (.xlsx)</a>
-            <label class="btn btn-sm btn-primary" style="cursor:pointer;margin:0">
-              ↑ 2. Upload .xlsx / .csv
-              <input type="file" id="holdings-csv-file" accept=".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
-            </label>
-          </div>
-        </div>
-        <details id="holdings-paste-box" ${_holdingsPasteOpen || !holdings.length ? 'open' : ''} style="margin-bottom:10px">
-          <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--accent)">Or Paste Straight From Google Sheets / Excel (Ctrl+A → Ctrl+C → Ctrl+V Auto-Applies)</summary>
-          <div style="margin-top:8px">
-            <textarea id="holdings-csv-text" rows="3" style="width:100%;font-family:var(--mono);font-size:12px" placeholder="Fastest (no file export): Copy rows in your Google Sheet or Excel copy (Ctrl+A → Ctrl+C) and paste (Ctrl+V) here — balances &amp; mix apply automatically!"></textarea>
-            <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
-              <button type="button" class="btn btn-xs btn-secondary" id="btn-load-sample-holdings">Test Sample Data</button>
-              <button type="button" class="btn btn-xs btn-primary" id="btn-parse-holdings-paste">Apply Pasted Rows</button>
-            </div>
-          </div>
-        </details>
-        <div id="holdings-import-status" class="muted-sm" style="margin-bottom:8px"></div>
-        ${
-          hSum && holdings.length
-            ? `
-            <div class="callout callout-blue" style="margin-bottom:10px">
-              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-                <div>
-                  <strong>✓ ${holdings.length} Holdings Applied</strong> (${hSum.recognizedCount} recognized tickers) ·
-                  Total: <strong>${esc(fmtMoney(hSum.totalInvestable))}</strong> ·
-                  Inferred Mix: <strong>${hSum.allocationPct.equityPct}% Eq / ${hSum.allocationPct.bondPct}% Bond / ${hSum.allocationPct.cashPct}% Cash</strong> ·
-                  Implied Return: <strong>${hSum.impliedNominalReturnPct}%</strong> (Vol ${hSum.impliedVolatilityPct}%)
-                </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <button type="button" class="btn btn-xs btn-secondary" id="btn-apply-holdings">Re-Sync Balances &amp; Mix</button>
-                  <button type="button" class="btn btn-xs btn-danger-soft" id="btn-clear-holdings">Clear Holdings</button>
-                </div>
-              </div>
-            </div>
-            ${
-              hSum.assetLocationFindings.length
-                ? `<div class="callout callout-amber" style="margin-bottom:10px">${hSum.assetLocationFindings.map((f) => `<div>• ${esc(f?.msg || f)}</div>`).join('')}</div>`
-                : ''
-            }
-            <div class="table-wrap" style="max-height:240px;overflow:auto">
-              <table class="data-table">
-                <thead><tr><th>Owner</th><th>Account</th><th>Tax Bucket</th><th>Ticker</th><th>Asset Type</th><th class="num">Balance ($)</th><th class="num">Cost Basis ($)</th></tr></thead>
-                <tbody>
-                  ${holdings
-                    .map(
-                      (h) => `
-                    <tr>
-                      <td>${esc(h.owner)}</td>
-                      <td>${esc(h.accountName || h.accountType)}</td>
-                      <td>${esc(h.taxTreatment)}</td>
-                      <td class="mono"><strong>${esc(h.ticker)}</strong>${h.recognized ? '' : ' <span class="muted-sm">(est.)</span>'}</td>
-                      <td>${esc(h.assetType)}</td>
-                      <td class="num">${esc(fmtMoney(h.balance))}</td>
-                      <td class="num">${esc(fmtMoney(h.costBasis))}</td>
-                    </tr>`
-                    )
-                    .join('')}
-                </tbody>
-              </table>
-            </div>`
-            : `<p class="muted-sm">No CSV holdings uploaded yet. Existing manual account balances above remain active until you upload &amp; click <strong>Apply Balances &amp; Mix to Plan</strong>.</p>`
-        }
-      </div>`;
-    })()}
   `;
 }
 
