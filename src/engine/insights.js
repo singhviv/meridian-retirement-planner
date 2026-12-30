@@ -288,16 +288,21 @@ export function optimizeRothConversions(plan, { objective = 'heir', mcTrials = 8
 // ---------------------------------------------------------------------------------------------
 // Widow's penalty analyzer: survivor files Single (after the 2 QSS years if dependents) with ~same income
 // ---------------------------------------------------------------------------------------------
-export function analyzeWidowPenalty(plan) {
+export function analyzeWidowPenalty(plan, { deathAge: customDeathAge = null, deceased = 'spouse' } = {}) {
   if (!plan.household.includeSpouse) return { applicable: false };
-  const pAgeNow = getAgeFromDob(plan.household.primary.dob, resolvePlanStartYear(plan));
-  const deathAge = Math.max(pAgeNow + 5, Math.min(80, (Number(plan.household.primary.retireAge) || 60) + 15));
+  const startYr = resolvePlanStartYear(plan);
+  const pAgeNow = getAgeFromDob(plan.household.primary.dob, startYr);
+  const sAgeNow = getAgeFromDob(plan.household.spouse.dob, startYr);
+  const isPrimDec = deceased === 'primary';
+  const defaultDeath = Math.max(pAgeNow + 5, Math.min(82, (Number(plan.household.primary.retireAge) || 60) + 15));
+  const deathAge = Math.max(pAgeNow + 1, Math.min(92, Number(customDeathAge) || defaultDeath));
+  const survivorDeathAge = isPrimDec ? sAgeNow + (deathAge - pAgeNow) : deathAge;
   const rows = ROTH_POLICIES.map((pol) => {
     const p = clone(plan);
     p.strategy.rothPolicy = pol.id;
     const both = runProjection(p);
-    const widow = runProjection(p, { widowAgeOverride: deathAge });
-    const after = widow.rows.filter((r) => r.age >= deathAge && r.primaryAlive);
+    const widow = runProjection(p, { widowAgeOverride: deathAge, widowWhoOverride: isPrimDec ? 'primary' : 'spouse' });
+    const after = widow.rows.filter((r) => r.age >= deathAge && (isPrimDec ? r.spouseAlive : r.primaryAlive));
     const avgMarg = after.length ? after.reduce((s, r) => s + (r.marginalRate || 0), 0) / after.length : 0;
     const irmaaYrs = after.filter((r) => r.irmaaTier > 0).length;
     return {
@@ -312,7 +317,17 @@ export function analyzeWidowPenalty(plan) {
   });
   const best = [...rows].sort((a, b) => b.widowHeirReal - a.widowHeirReal)[0];
   const current = rows.find((r) => r.policy === (plan.strategy?.rothPolicy || 'none'));
-  return { applicable: true, deathAge, survivorName: plan.household.primary.name, deceasedName: plan.household.spouse.name, rows, best, current };
+  return {
+    applicable: true,
+    deceased: isPrimDec ? 'primary' : 'spouse',
+    deathAge,
+    survivorDeathAge,
+    survivorName: isPrimDec ? plan.household.spouse.name : plan.household.primary.name,
+    deceasedName: isPrimDec ? plan.household.primary.name : plan.household.spouse.name,
+    rows,
+    best,
+    current,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

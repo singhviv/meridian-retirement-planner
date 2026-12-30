@@ -15,6 +15,7 @@ import { renderGlidePathChart } from '../../charts/svgCharts.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
 import { termInfoBtn } from '../termGlossary.js';
 import { captureAdvisorSnapshot, showChoiceAdvisor } from '../choiceAdvisor.js';
+import { computeShortfallGuardrailSchedule } from '../../engine/retirementPhases.js';
 
 export function renderWithdrawalsView(root, store) {
   const plan = store.activePlan;
@@ -261,6 +262,72 @@ export function renderWithdrawalsView(root, store) {
       </div>`
           : ''
       }
+      ${(() => {
+        const gRows = computeShortfallGuardrailSchedule(plan, rows);
+        if (!gRows.length) return '';
+        const totOut = gRows.reduce((s, x) => s + x.outflowReal, 0);
+        const totGuar = gRows.reduce((s, x) => s + x.guaranteedReal, 0);
+        const totShort = gRows.reduce((s, x) => s + x.shortfallReal, 0);
+        return `
+        <details class="ux-drawer" style="margin-top:14px">
+          <summary>5–8 Year Cumulative Shortfall Guardrails &amp; Safe-Allocation Schedule (${gRows.length} yrs · Year-1 8-Yr Reserve: ${esc(fmtCompact(gRows[0].guardrail8Yr))})</summary>
+          <div class="ux-drawer-body">
+            <p class="muted-sm" style="margin-top:0">Annual Expenses minus Guaranteed Income = Shortfall. Holding 5–8 years of future shortfalls in Bonds + Cash avoids selling stocks in a recession (Manish framework).</p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Year / Age</th>
+                    <th class="num">Total Spend</th>
+                    <th class="num">Guaranteed Inc.</th>
+                    <th class="num">Shortfall</th>
+                    <th class="num">5-Yr Reserve</th>
+                    <th class="num">6-Yr Reserve</th>
+                    <th class="num">7-Yr Reserve</th>
+                    <th class="num">8-Yr Reserve</th>
+                    <th class="num">Rec. Eq / Safe %</th>
+                    <th class="num">Draw %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${gRows
+                    .slice(0, 25)
+                    .map(
+                      (r) => `
+                    <tr>
+                      <td><strong>${r.year}</strong> · ${r.age}${r.spouseAge != null ? `/${r.spouseAge}` : ''}</td>
+                      <td class="num">${esc(fmtMoney(r.outflowReal))}</td>
+                      <td class="num">${esc(fmtMoney(r.guaranteedReal))}</td>
+                      <td class="num" style="color:var(--amber)">${esc(fmtMoney(r.shortfallReal))}</td>
+                      <td class="num">${esc(fmtCompact(r.guardrail5Yr))}</td>
+                      <td class="num">${esc(fmtCompact(r.guardrail6Yr))}</td>
+                      <td class="num">${esc(fmtCompact(r.guardrail7Yr))}</td>
+                      <td class="num"><strong>${esc(fmtCompact(r.guardrail8Yr))}</strong></td>
+                      <td class="num"><span class="badge badge-blue">${r.recEquityPct}/${r.recBondCashPct}%</span></td>
+                      <td class="num">${r.drawPct}%</td>
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Lifetime Total (${gRows.length} yrs)</td>
+                    <td class="num">${esc(fmtCompact(totOut))}</td>
+                    <td class="num">${esc(fmtCompact(totGuar))}</td>
+                    <td class="num">${esc(fmtCompact(totShort))}</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                    <td class="num">Yr-1: ${esc(fmtCompact(gRows[0].guardrail8Yr))}</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </details>`;
+      })()}
     </div>`
         : ''
     }
@@ -344,10 +411,17 @@ export function renderWithdrawalsView(root, store) {
           <label class="check-row" style="margin-top:4px"><input id="wm-tent-on" type="checkbox" ${plan.portfolio.useBondTent ? 'checked' : ''} /> <span>5-Yr Bond Tent (+${plan.portfolio.bondTentExtraBondsPct}%) ${termInfoBtn('term-bond-tent', 'Explain 5-Yr Bond Tent')}</span></label>
           <label class="check-row" style="margin-top:4px"><input id="wm-glide-5yr" type="checkbox" ${plan.portfolio.preRetireGlide5Yr ? 'checked' : ''} /> <span>5-Yr Pre-Retire Glide</span></label>
           <label class="check-row" style="margin-top:4px"><input id="wm-3bucket-on" type="checkbox" ${wdCfg.threeBucketShield ? 'checked' : ''} /> <span>3-Bucket Cash Shield (2-Yr Cash) ${termInfoBtn('term-three-bucket', 'Explain 3-Bucket Cash Shield')}</span></label>
+          <label class="check-row" style="margin-top:4px"><input id="wm-rev-glide" type="checkbox" ${plan.portfolio.reverseGlideOnFloor ? 'checked' : ''} /> <span>Reverse Glide Path (raise equities after SS/pension floor)</span></label>
         </div>
       </div>
       <div class="form-grid-4" style="margin-top:8px">
         <div class="field"><label>Bond Tent Extra Bonds (%)</label><input id="wm-tent" type="number" min="0" max="30" step="5" value="${plan.portfolio.bondTentExtraBondsPct}" /></div>
+        ${
+          plan.portfolio.reverseGlideOnFloor
+            ? `<div class="field"><label>Reverse Glide Floor (% Spend)</label><input id="wm-rev-floor" type="number" min="20" max="100" step="5" value="${plan.portfolio.reverseGlideFloorPct ?? 60}" /></div>
+               <div class="field"><label>Post-Floor Equity Target (%)</label><input id="wm-rev-eq" type="number" min="50" max="90" step="5" value="${plan.portfolio.reverseGlideEquityPct ?? 75}" /></div>`
+            : ''
+        }
       </div>
     </div>`
         : ''
@@ -634,6 +708,15 @@ export function renderWithdrawalsView(root, store) {
   });
   root.querySelector('#wm-glide-5yr')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.portfolio.preRetireGlide5Yr = e.target.checked; });
+  });
+  root.querySelector('#wm-rev-glide')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.portfolio.reverseGlideOnFloor = e.target.checked; }, { immediate: true });
+  });
+  root.querySelector('#wm-rev-floor')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.portfolio.reverseGlideFloorPct = Math.max(20, Math.min(100, parseInt(e.target.value, 10) || 60)); });
+  });
+  root.querySelector('#wm-rev-eq')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.portfolio.reverseGlideEquityPct = Math.max(50, Math.min(90, parseInt(e.target.value, 10) || 75)); });
   });
   root.querySelector('#wm-tent-on')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.portfolio.useBondTent = e.target.checked; });

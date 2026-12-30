@@ -2,7 +2,7 @@ import { runProjection, getBucket1ZoneThresholds } from './simulation.js';
 import { runMonteCarlo, runHistoricalCrashStressTests } from './monteCarlo.js';
 import { getStateInfo } from '../data/stateData.js';
 import { getEffectiveAccounts } from '../data/defaults.js';
-import { getAgeFromDob, getTaxTable, resolvePlanStartYear } from '../data/taxTables2026.js';
+import { getAgeFromDob, getRmdStartAge, getTaxTable, resolvePlanStartYear } from '../data/taxTables2026.js';
 
 export const ROTH_POLICIES = [
   { id: 'none', name: 'No Conversions (Baseline)', short: 'No Conversions' },
@@ -96,6 +96,40 @@ export function compareRothPolicies(plan) {
     if (score > bestScore) best = r;
   }
 
+  for (const r of results) {
+    r.overConverts =
+      r.id !== 'none' &&
+      r.id !== best.id &&
+      (r.netGainVsNone < -10000 || (r.totalConvertedReal > best.totalConvertedReal + 50000 && best.netGainVsNone - r.netGainVsNone > 25000));
+  }
+
+  const activePolicyId = plan.strategy.rothPolicy || 'none';
+  const activeObj = results.find((r) => r.id === activePolicyId) || baseline;
+  const activeConvRows = (activeObj.rows || []).filter((rw) => (rw.rothConversion || 0) > 500);
+  const recConvRows = (best.rows || []).filter((rw) => (rw.rothConversion || 0) > 500);
+  const rateSample = activeConvRows.length ? activeConvRows : recConvRows;
+  const avgConvFedPct = rateSample.length
+    ? Math.round((rateSample.reduce((s, rw) => s + (Number(rw.marginalRate) || 0), 0) / rateSample.length) * 100)
+    : Math.round((Number(baseline.rows?.[0]?.marginalRate) || 0.22) * 100);
+  const rmdRows = (baseline.rows || []).filter((rw) => rw.age >= 75);
+  const avgRmdFedPct = rmdRows.length
+    ? Math.round((rmdRows.reduce((s, rw) => s + (Number(rw.marginalRate) || 0), 0) / rmdRows.length) * 100)
+    : avgConvFedPct;
+
+  const startYr = resolvePlanStartYear(plan);
+  const pAgeNow = getAgeFromDob(plan.household?.primary?.dob, startYr);
+  const rmdAge = getRmdStartAge(plan.household?.primary?.dob);
+  const runwayYears = Math.max(0, rmdAge - pAgeNow);
+  const effAcc = getEffectiveAccounts(plan);
+  const preTaxNow = (effAcc.preTax || 0) + (effAcc.preTaxSpouse || 0);
+  const isLargeIra = preTaxNow >= 1500000 && best.totalConvertedReal < preTaxNow * 0.7;
+  const heirRatePct = Math.round((Number(plan.household?.heirMarginalRate) || 0.32) * 100);
+  const overConvLossVsRecReal = Math.round(best.netGainVsNone - activeObj.netGainVsNone);
+  const overConversionWarn =
+    activePolicyId !== 'none' &&
+    activePolicyId !== best.id &&
+    (activeObj.netGainVsNone < -10000 || (activeObj.totalConvertedReal > best.totalConvertedReal + 50000 && overConvLossVsRecReal > 25000));
+
   // Brokerage vs IRA withholding comparison on active or recommended policy
   const testPol = plan.strategy.rothPolicy === 'none' ? best.id : plan.strategy.rothPolicy;
   const brokFunded = runProjection(plan, { rothPolicyOverride: testPol, rothTaxSourceOverride: 'brokerage' });
@@ -104,6 +138,21 @@ export function compareRothPolicies(plan) {
   return {
     policies: results,
     recommended: best,
+    diagnostics: {
+      avgConvFedPct,
+      avgRmdFedPct,
+      pAgeNow,
+      rmdAge,
+      runwayYears,
+      preTaxNow,
+      isLargeIra,
+      heirRatePct,
+      heirCentsOnDollar: Math.max(0, 100 - heirRatePct),
+      overConversionWarn,
+      overConvLossVsRecReal,
+      activePolicyName: activeObj.name,
+      bestPolicyName: best.name,
+    },
     fundingComparison: {
       policyName: ROTH_POLICIES.find((p) => p.id === testPol)?.name || testPol,
       brokerageHeirReal: brokFunded.summary.heirAfterTaxReal,

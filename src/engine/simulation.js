@@ -65,11 +65,17 @@ export function getBucket1ZoneThresholds(age) {
   };
 }
 
-// Compute Equity/Bond/Cash mix for a given year including 5-Yr Pre-Retire Glide, Bond Tent & Maintain-Until-Age
-export function getPortfolioMixForAge(plan, primaryAge) {
+// Compute Equity/Bond/Cash mix for a given year including 5-Yr Pre-Retire Glide, Bond Tent, Reverse Glide Path & Maintain-Until-Age
+export function getPortfolioMixForAge(plan, primaryAge, ctx = {}) {
   const pf = plan.portfolio;
   const retireAge = Number(plan.household.primary.retireAge) || 60;
   const maintainUntil = Number(pf.maintainUntilAge) || 80;
+  const ssClaimAge = Number(plan.household.primary?.ssClaimAge) || 67;
+  const spouseSsAge = plan.household.includeSpouse ? Number(plan.household.spouse?.ssClaimAge) || 67 : ssClaimAge;
+  const ageGap = plan.household.includeSpouse
+    ? (Number(plan.household.spouse?.dob?.slice(0, 4) || 1979) - Number(plan.household.primary?.dob?.slice(0, 4) || 1977))
+    : 0;
+  const ssStartOnPrimary = Math.min(ssClaimAge, spouseSsAge + ageGap);
 
   let eq = Number(pf.currentEquityPct) || 70;
   let bond = Number(pf.currentBondPct) || 25;
@@ -92,7 +98,24 @@ export function getPortfolioMixForAge(plan, primaryAge) {
     cash = tCash;
   }
 
-  if (primaryAge > maintainUntil) {
+  // Optional Reverse Glide Path: once guaranteed income floor (SS + Pension) meets threshold, shift equities higher
+  let reverseGlideActive = false;
+  if (pf.reverseGlideOnFloor && primaryAge >= ssStartOnPrimary) {
+    const floorThresh = Number(pf.reverseGlideFloorPct ?? 60);
+    const floorMet = ctx.guaranteedFloorPct != null ? ctx.guaranteedFloorPct >= floorThresh : true;
+    if (floorMet) {
+      const revEq = Math.max(eq, Math.min(90, Number(pf.reverseGlideEquityPct) || 75));
+      const bump = revEq - eq;
+      if (bump > 0) {
+        const bondTake = Math.min(bond, bump);
+        eq += bondTake;
+        bond -= bondTake;
+        reverseGlideActive = true;
+      }
+    }
+  }
+
+  if (primaryAge > maintainUntil && !reverseGlideActive) {
     const postEq = Number(pf.postTargetEquityPct) || 45;
     const diff = eq - postEq;
     eq = postEq;
@@ -119,6 +142,7 @@ export function getPortfolioMixForAge(plan, primaryAge) {
     equity: eq / sum,
     bond: bond / sum,
     cash: cash / sum,
+    reverseGlideActive,
   };
 }
 
@@ -188,6 +212,10 @@ export function runProjection(plan, options = {}) {
   const inflBase = Number(plan.expenses.inflationRate) || 0.025;
   const inflationShift = Number(options.inflationShift) || 0;
   const healthInflBase = Number(plan.expenses.healthcareInflation) || 0.052;
+  const propTaxInflBase =
+    plan.expenses.propertyTaxInflation != null && Number.isFinite(Number(plan.expenses.propertyTaxInflation))
+      ? Number(plan.expenses.propertyTaxInflation)
+      : null;
   const returnShift = Number(pf.returnShift) || 0;
   const assetReturnShift = Number(options.assetReturnShift) || 0;
   const useMedianPath = (pf.projectionBasis || 'median') !== 'average';
@@ -202,6 +230,7 @@ export function runProjection(plan, options = {}) {
   const rbgCfg = normalizeRiskGuardrails(wdCfg.riskGuardrails);
   const simulateLtcShock = options.ltcShockOverride ?? !!plan.strategy.simulateLtcShock;
   const widowAtPrimaryAge = options.widowAgeOverride ?? null;
+  const widowWho = options.widowWhoOverride || 'spouse';
   const ssHaircutPct = options.ssCutOverridePct != null
     ? Math.max(0, Math.min(80, Number(options.ssCutOverridePct) || 0)) / 100
     : Math.max(0, Math.min(50, Number(plan.strategy.ssHaircutPct) || 0)) / 100;
@@ -298,6 +327,7 @@ export function runProjection(plan, options = {}) {
 
   let inflFactor = 1.0;
   let healthInflFactor = 1.0;
+  let propTaxInflFactor = 1.0;
   let cumTaxesReal = 0;
   let cumIrmaaReal = 0;
   let cumTaxesNom = 0;
@@ -366,8 +396,8 @@ export function runProjection(plan, options = {}) {
     const year = startYear + i;
     const pAge = pStartAge + i;
     const sAge = sStartAge + i;
-    const pAlive = pAge <= pLon;
-    const sAlive = hasSpouse && sAge <= sLon && (widowAtPrimaryAge === null || pAge < widowAtPrimaryAge);
+    const pAlive = pAge <= pLon && (widowAtPrimaryAge === null || widowWho !== 'primary' || pAge < widowAtPrimaryAge);
+    const sAlive = hasSpouse && sAge <= sLon && (widowAtPrimaryAge === null || widowWho !== 'spouse' || pAge < widowAtPrimaryAge);
     if (!pAlive && !sAlive) break;
 
     const customRet = options.annualReturns?.[i];
@@ -385,6 +415,7 @@ export function runProjection(plan, options = {}) {
     if (i > 0) {
       inflFactor *= 1 + yrCpi;
       healthInflFactor *= 1 + (yrCpi + Math.max(0, healthInflBase - inflBase));
+      propTaxInflFactor *= 1 + (propTaxInflBase != null ? Math.max(-0.02, propTaxInflBase + inflationShift) : yrCpi);
       const cRate = Number.isFinite(ssColaRate) ? ssColaRate : yrCpi;
       pSsColaFactor *= 1 + (ssColaMode === 'custom' && pAge > p.ssClaimAge ? cRate : yrCpi);
       sSsColaFactor *= 1 + (ssColaMode === 'custom' && sAge > s.ssClaimAge ? cRate : yrCpi);
@@ -701,7 +732,21 @@ export function runProjection(plan, options = {}) {
     const totalPassiveIncome = passiveOrdinary + passiveLtcg + passiveTaxFree + annuityExcluded;
 
     // 4b. Portfolio income (taxed every year): qualified dividends, bond interest, cash/money-market interest
-    const baseMix = getPortfolioMixForAge(plan, pAge);
+    const smileMult = isRetired ? getSpendingSmileMultiplier(pAge, plan.expenses.curve, plan.expenses) : 1.0;
+    let estSpendNom = 0;
+    for (const b of plan.expenses.buckets || []) {
+      const isHousing = b.syncedToPrimary || b.id === 'exp_housing';
+      const baseVal = isHousing && primHome.syncToHousingBucket
+        ? getOperatingExpenseTotal(primHome.expenseBreakdown)
+        : (Number(b.annual) || 0);
+      if (b.id === 'exp_health' || /health|medical|dental/i.test(b.name)) estSpendNom += baseVal * healthInflFactor;
+      else if (b.essential) estSpendNom += baseVal * inflFactor;
+      else estSpendNom += baseVal * inflFactor * smileMult;
+    }
+    const guaranteedIncomeNom = ssGross + annuityIncome + Math.max(0, netRentalCashFlow) + totalPassiveIncome;
+    const guaranteedFloorPct = estSpendNom > 0 ? Math.round((guaranteedIncomeNom / estSpendNom) * 100) : 0;
+
+    const baseMix = getPortfolioMixForAge(plan, pAge, { guaranteedFloorPct });
     const startPre = preTotal();
     const startRoth = rothTotal();
     const startTotalPort = startPre + startRoth + hsa + brokerage + cash;
@@ -750,18 +795,26 @@ export function runProjection(plan, options = {}) {
       stInfo.hsaDeductible === false ? hsaContrib + hsa * (mixRoth.equity * divYield + mixRoth.bond * bondYield) : 0;
 
     // 5. Living Expenses (Essential + Discretionary with Spending Smile + Dependents + Lump-Sum & Multi-Year Milestones)
-    const smileMult = isRetired ? getSpendingSmileMultiplier(pAge, plan.expenses.curve, plan.expenses) : 1.0;
     let essentialBase = 0;
     let discretionaryBase = 0;
     let baselineHealthBase = 0;
 
     for (const b of plan.expenses.buckets || []) {
       const isHousing = b.syncedToPrimary || b.id === 'exp_housing';
+      if (isHousing && primHome.syncToHousingBucket && propTaxInflBase != null) {
+        const pt = Math.max(0, Number(primHome.expenseBreakdown?.propertyTax) || 0);
+        const nonPt = Math.max(0, getOperatingExpenseTotal(primHome.expenseBreakdown) - pt);
+        essentialBase += nonPt * inflFactor + pt * propTaxInflFactor;
+        continue;
+      }
       const baseVal = isHousing && primHome.syncToHousingBucket
         ? getOperatingExpenseTotal(primHome.expenseBreakdown)
         : (Number(b.annual) || 0);
       if (b.id === 'exp_health' || /health|medical|dental/i.test(b.name)) {
         baselineHealthBase += baseVal * healthInflFactor;
+      } else if (propTaxInflBase != null && (b.inflType === 'propTax' || /property tax/i.test(b.name || ''))) {
+        if (b.essential) essentialBase += baseVal * propTaxInflFactor;
+        else discretionaryBase += baseVal * propTaxInflFactor * smileMult;
       } else if (b.essential) {
         essentialBase += baseVal * inflFactor;
       } else {
@@ -1003,6 +1056,10 @@ export function runProjection(plan, options = {}) {
           (isRetired ? salaries : 0) - ssGross - Math.max(0, netRentalCashFlow) - totalPassiveIncome
       );
       const ladderTargetNeed = rothPolicy === 'roth_ladder' && pAge < 59 ? estLadderShortfall : Infinity;
+      const floorReserveNominal = plan.strategy.preservePreTaxFloor
+        ? Math.max(0, Number(plan.strategy.targetPreTaxAt75 ?? 200000)) * inflFactor
+        : 0;
+      const preConvertible = Math.max(0, preTotal() - floorReserveNominal);
       rothAudit = computeRothHeadroom({
         policy: rothPolicy,
         filingStatus,
@@ -1017,10 +1074,10 @@ export function runProjection(plan, options = {}) {
         taxExemptIncome: passiveTaxFree,
         irmaaBuffer: ((Number(plan.strategy.irmaaBuffer) || 4000) * inflFactor) / Math.max(1e-9, taxIdx),
         acaCliffCap,
-        preTaxAvailable: preTotal(),
+        preTaxAvailable: preConvertible,
         ladderTargetNeed,
       });
-      rothConversion = Math.min(preTotal(), rothAudit.recommendedConversion);
+      rothConversion = Math.min(preConvertible, rothAudit.recommendedConversion);
       const tot = preTotal();
       for (const k of ['P', 'S']) {
         const part = tot > 0 ? rothConversion * (owners[k].pre / tot) : 0;
@@ -1829,6 +1886,9 @@ export function runProjection(plan, options = {}) {
   const heirTaxFreeSharePct =
     heirAfterTaxNominal > 0 ? Math.min(100, Math.round((Math.max(0, heirTaxFreeOrSteppedUp - estateTaxTotal) / heirAfterTaxNominal) * 100)) : 100;
 
+  const rowAt75 = rows.find((r) => r.age >= 75) || last;
+  const preTaxAt75Real = Math.round((Number(rowAt75?.preTax) || 0) / Math.max(0.1, Number(rowAt75?.inflFactor) || 1));
+
   return {
     rows,
     summary: {
@@ -1841,6 +1901,7 @@ export function runProjection(plan, options = {}) {
       baseYear: startYear,
       projectionBasis: useMedianPath ? 'median' : 'average',
       totalShortfallReal: Math.round(totalShortfallReal),
+      preTaxAt75Real,
       endingPortfolioNominal: Math.round(last.endSpendable),
       endingPortfolioReal: Math.round(last.endSpendable / last.inflFactor),
       endingNetWorthNominal: Math.round(last.endNetWorth),

@@ -10,7 +10,16 @@ import {
   getRentalNetCashFlow,
   reconcileBreakdownToTotal,
 } from '../../data/defaults.js';
-import { getAnnualSsBenefit } from '../../engine/socialSecurity.js';
+import { getAnnualSsBenefit, estimateEarlyRetirementPia } from '../../engine/socialSecurity.js';
+import {
+  buildHoldingsTemplateCsv,
+  parseHoldingsCsv,
+  parseHoldingsUpload,
+  applyHoldingsSummaryToPlan,
+  summarizeHoldings,
+  HOLDINGS_TEMPLATE_COPY_URL,
+  HOLDINGS_TEMPLATE_DOWNLOAD_XLSX_URL,
+} from '../../engine/holdingsTemplate.js';
 import { getDemoVideoForView } from '../../data/demoVideos.js';
 import { renderAssumptionsView } from './assumptionsView.js';
 import { termInfoBtn } from '../termGlossary.js';
@@ -22,6 +31,8 @@ const PLAN_TABS = [
   { id: 'accounts', label: '4. Accounts & Mix', help: 'tab-accounts' },
   { id: 'realestate', label: '5. Home & Rental Properties', help: 'tab-realestate' },
 ];
+
+let _holdingsPasteOpen = false;
 
 export function renderPlanView(root, store) {
   const plan = store.activePlan;
@@ -69,9 +80,22 @@ export function renderPlanView(root, store) {
       </div>
       <div class="btn-row">
         ${isStreamlined ? '<button type="button" class="btn btn-secondary" id="plan-open-wizard">⚡ Quick Setup Wizard</button>' : ''}
-        ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ""}
+        ${demo.url ? `<a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" data-demo-key="${esc(demo.key || 'plan')}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>` : ''}
       </div>
     </div>
+
+    ${
+      isStreamlined && store.unlockStage === 1
+        ? `
+      <div class="ov-tour-strip" id="plan-stage-nudge" style="margin-bottom:12px">
+        <span>🧭 <strong>Stage 1 of 4 Unlocked (Overview &amp; My Plan):</strong> Done refining your inputs?</span>
+        <div class="btn-row">
+          <button type="button" class="btn btn-xs btn-primary" id="plan-unlock-next" data-next-stage="2" data-next-view="optimize">✨ Next: Unfold Optimize (Roth &amp; Guardrails) →</button>
+          <button type="button" class="btn btn-xs btn-ghost" id="plan-unlock-all">Unlock All</button>
+        </div>
+      </div>`
+        : ''
+    }
 
     <div class="tab-bar" role="tablist">
       ${tabs.map(
@@ -84,6 +108,12 @@ export function renderPlanView(root, store) {
 
   root.querySelector('#plan-open-wizard')?.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('meridian:open-wizard', { detail: { startBlank: false } }));
+  });
+  root.querySelector('#plan-unlock-next')?.addEventListener('click', () => {
+    store.advanceUnlockStage(2, { goToView: 'optimize' });
+  });
+  root.querySelector('#plan-unlock-all')?.addEventListener('click', () => {
+    store.advanceUnlockStage(4, { goToView: 'plan' });
   });
 
   root.querySelectorAll('[data-plan-tab]').forEach((btn) => {
@@ -140,7 +170,7 @@ function renderHouseholdTab(plan) {
         <div class="field">
           <label for="hh-heir-rate">Dependents' Marginal Tax Rate (Inherited IRA)</label>
           <select id="hh-heir-rate">
-            ${[0.22, 0.24, 0.32, 0.35, 0.37]
+            ${[0.12, 0.22, 0.24, 0.32, 0.35, 0.37]
               .map(
                 (r) => `<option value="${r}" ${Math.abs(hh.heirMarginalRate - r) < 0.005 ? 'selected' : ''}>${Math.round(r * 100)}% Federal Bracket</option>`
               )
@@ -361,6 +391,65 @@ function renderIncomeTab(plan) {
       }
     </div>
 
+    ${(() => {
+      const pensions = (plan.annuities || [])
+        .map((a, origIdx) => ({ a, origIdx }))
+        .filter((x) => (x.a.type || 'pension') === 'pension');
+      const totPen = pensions.reduce((s, x) => s + (Number(x.a.annual) || 0), 0);
+      return `
+      <div class="card" data-calc="plan-pensions">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Employer &amp; State Pensions</h2>
+            <p class="card-subtitle">Dedicated defined-benefit pensions (separate from temporary consulting income). Lifetime pensions count toward your guaranteed floor for <strong>Reverse Glide Path</strong> triggers.</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-add-pension">+ Add Pension</button>
+        </div>
+        ${
+          pensions.length
+            ? `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Pension Name</th><th>Recipient</th><th>Annual Benefit ($)</th><th>Start Age</th><th>Annual Raise %</th><th>Survivor %</th><th></th></tr></thead>
+                <tbody>
+                  ${pensions
+                    .map(
+                      ({ a, origIdx }) => `
+                    <tr>
+                      <td><input class="input-inline" data-pen="${origIdx}" data-field="name" value="${esc(a.name || 'Employer Pension')}" /></td>
+                      <td>
+                        <select class="input-inline" data-pen="${origIdx}" data-field="owner">
+                          <option value="Primary" ${(a.owner || 'Primary') === 'Primary' ? 'selected' : ''}>${esc(hh.primary.name)}</option>
+                          ${hh.includeSpouse ? `<option value="Spouse" ${a.owner === 'Spouse' ? 'selected' : ''}>${esc(hh.spouse.name)}</option>` : ''}
+                        </select>
+                      </td>
+                      <td><input class="input-inline" type="number" min="0" step="500" data-pen="${origIdx}" data-field="annual" value="${Math.round(Number(a.annual) || 0)}" /></td>
+                      <td><input class="input-inline" type="number" min="45" max="90" data-pen="${origIdx}" data-field="startAge" value="${Number(a.startAge) || 65}" /></td>
+                      <td><input class="input-inline" type="number" min="0" max="8" step="0.5" data-pen-pct="${origIdx}" data-field="cola" value="${((Number(a.cola) || 0) * 100).toFixed(1)}" /></td>
+                      <td><input class="input-inline" type="number" min="0" max="100" step="10" data-pen="${origIdx}" data-field="survivorPct" value="${Math.round(Number(a.survivorPct) ?? 100)}" /></td>
+                      <td><button type="button" class="btn btn-xs btn-danger-soft" data-del-pen="${origIdx}">Remove</button></td>
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total (${pensions.length} pension${pensions.length === 1 ? '' : 's'})</td>
+                    <td>—</td>
+                    <td>${esc(fmtMoney(totPen))}/yr</td>
+                    <td>—</td>
+                    <td>—</td>
+                    <td>—</td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>`
+            : `<p class="muted-sm">No employer or state pensions configured. Click <strong>+ Add Pension</strong> if either spouse receives a defined-benefit pension.</p>`
+        }
+      </div>`;
+    })()}
+
     <div class="grid-2">
       <div class="card" data-calc="plan-salary-ss">
         <div class="card-header">
@@ -371,6 +460,7 @@ function renderIncomeTab(plan) {
         </div>
         <div class="form-grid-2">
           <div class="field"><label>Current Annual Salary ($)</label><input type="number" step="1000" data-bind-num="household.primary.salary" value="${hh.primary.salary}" /></div>
+          <div class="field"><label for="inc-p-wage-growth">Expected Wage Growth (%/yr)</label><input type="number" step="0.5" min="0" max="12" id="inc-p-wage-growth" value="${((Number(hh.primary.salaryGrowth) ?? 0.03) * 100).toFixed(1)}" /></div>
           <div class="field"><label>Pre-Tax 401(k)/IRA Contrib ($/yr)</label><input type="number" step="500" data-bind-num="household.primary.contribPreTax" value="${hh.primary.contribPreTax}" /></div>
           <div class="field"><label>Employer Match ($/yr)</label><input type="number" step="500" data-bind-num="household.primary.employerMatch" value="${hh.primary.employerMatch}" /></div>
           <div class="field"><label>Roth Contrib ($/yr)</label><input type="number" step="500" data-bind-num="household.primary.contribRoth" value="${hh.primary.contribRoth}" /></div>
@@ -393,6 +483,7 @@ function renderIncomeTab(plan) {
             </div>
             <div class="form-grid-2">
               <div class="field"><label>Current Annual Salary ($)</label><input type="number" step="1000" data-bind-num="household.spouse.salary" value="${hh.spouse.salary}" /></div>
+              <div class="field"><label for="inc-s-wage-growth">Expected Wage Growth (%/yr)</label><input type="number" step="0.5" min="0" max="12" id="inc-s-wage-growth" value="${((Number(hh.spouse.salaryGrowth) ?? 0.03) * 100).toFixed(1)}" /></div>
               <div class="field"><label>Pre-Tax 401(k)/IRA Contrib ($/yr)</label><input type="number" step="500" data-bind-num="household.spouse.contribPreTax" value="${hh.spouse.contribPreTax}" /></div>
               <div class="field"><label>Employer Match ($/yr)</label><input type="number" step="500" data-bind-num="household.spouse.employerMatch" value="${hh.spouse.employerMatch}" /></div>
               <div class="field"><label>Roth Contrib ($/yr)</label><input type="number" step="500" data-bind-num="household.spouse.contribRoth" value="${hh.spouse.contribRoth}" /></div>
@@ -405,6 +496,38 @@ function renderIncomeTab(plan) {
           : ''
       }
     </div>
+
+    <details class="card" id="ss-aime-helper">
+      <summary style="cursor:pointer;font-weight:700;font-size:14px">Early-Retirement Social Security Guide: SSA.gov 3-Step Lookup &amp; 35-Year AIME / Bend-Point Estimator</summary>
+      <div style="margin-top:12px">
+        <div class="callout callout-blue" style="margin-bottom:12px">
+          <strong>Why SSA.gov's headline number can be too high for early retirees:</strong> SSA.gov assumes you keep earning your current salary until Age 67.
+          <ol style="margin:6px 0 0 18px;padding:0;line-height:1.5">
+            <li>Sign in at <strong>ssa.gov/myaccount</strong> and open the Retirement Calculator.</li>
+            <li>Set <strong>"Average Future Annual Salary"</strong> to <strong>$0</strong> (stopping work at your early-retirement age).</li>
+            <li>Copy the updated <strong>Age 67 (FRA) Monthly Benefit</strong> into the FRA 67 box above (and note that pre-retirement FICA taxes apply only to working years, while CPI COLA applies after benefit start).</li>
+          </ol>
+        </div>
+        ${(() => {
+          const defAvg = Math.min(176100, Math.round(Number(hh.primary.salary) || 140000));
+          const defYrs = 22;
+          const est = estimateEarlyRetirementPia({ avgIndexedSalaryAnnual: defAvg, workingYears: defYrs, claimAge: hh.primary.ssClaimAge });
+          return `
+          <div class="form-grid-4" style="align-items:end">
+            <div class="field"><label for="ss-calc-avg">Avg Indexed Earnings ($/yr, capped ~$176k)</label><input type="number" id="ss-calc-avg" min="0" max="176100" step="2500" value="${defAvg}" /></div>
+            <div class="field"><label for="ss-calc-yrs">Total Earning Years (out of 35)</label><input type="number" id="ss-calc-yrs" min="1" max="35" step="1" value="${defYrs}" /></div>
+            <div class="field">
+              <label>Estimated FRA 67 PIA (90% / 32% / 15% Bend Points)</label>
+              <div id="ss-calc-out" style="padding:8px 10px;border-radius:6px;background:var(--surface-2);font-weight:700">${esc(fmtMoney(est.fraMonthlyPia))}/mo <span class="muted-sm">(${est.zeroYears} zero yrs · AIME ${esc(fmtMoney(est.aime))}/mo)</span></div>
+            </div>
+            <div class="field" style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-apply-ss-p">Apply to ${esc(hh.primary.name)}</button>
+              ${hh.includeSpouse ? `<button type="button" class="btn btn-sm btn-secondary" id="btn-apply-ss-s">Apply to ${esc(hh.spouse.name)}</button>` : ''}
+            </div>
+          </div>`;
+        })()}
+      </div>
+    </details>
   `;
 }
 
@@ -424,6 +547,10 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
   const otherHomeExp = (Number(pb.utilities) || 0) + (Number(pb.management) || 0);
   const cpiPctStr = (plan.expenses.inflationRate * 100).toFixed(1);
   const hcPctStr = (plan.expenses.healthcareInflation * 100).toFixed(1);
+  const propTaxPctStr =
+    plan.expenses.propertyTaxInflation != null && Number.isFinite(Number(plan.expenses.propertyTaxInflation))
+      ? (Number(plan.expenses.propertyTaxInflation) * 100).toFixed(1)
+      : null;
 
   return `
     <div class="callout callout-blue exp-snapshot-card">
@@ -444,6 +571,13 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
         </div>
         <button type="button" class="btn btn-sm btn-secondary" id="btn-add-exp">+ Add Bucket</button>
       </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <span class="muted-sm">Quick Presets:</span>
+        <button type="button" class="btn btn-xs btn-secondary" data-add-exp-preset="Property Tax|9000|true|propTax">+ Property Tax</button>
+        <button type="button" class="btn btn-xs btn-secondary" data-add-exp-preset="Cash Services / Help|4800|false|cpi">+ Cash Services / Help</button>
+        <button type="button" class="btn btn-xs btn-secondary" data-add-exp-preset="Fun &amp; Travel|12000|false|cpi">+ Fun &amp; Travel</button>
+        <button type="button" class="btn btn-xs btn-secondary" data-add-exp-preset="Donations &amp; Gifting|5000|false|cpi">+ Donations</button>
+      </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
@@ -462,7 +596,14 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
                 const isSynced = b.syncedToPrimary && plan.realEstate.primary.syncToHousingBucket;
                 const val = isSynced ? getOperatingExpenseTotal(plan.realEstate.primary.expenseBreakdown) : (Number(b.annual) || 0);
                 const isHealth = b.id === 'exp_health' || /health|medical|dental/i.test(b.name || '');
-                const inflLabel = isHealth ? `${hcPctStr}% (Health)` : `${cpiPctStr}% CPI`;
+                const isPropTax = b.inflType === 'propTax' || /property tax/i.test(b.name || '');
+                const inflLabel = isHealth
+                  ? `${hcPctStr}% (Health)`
+                  : propTaxPctStr != null && isPropTax
+                    ? `${propTaxPctStr}% (Prop-Tax)`
+                    : propTaxPctStr != null && isSynced && (pb.propertyTax || 0) > 0
+                      ? `${cpiPctStr}% CPI (${propTaxPctStr}% Tax)`
+                      : `${cpiPctStr}% CPI`;
                 return `
                   <tr>
                     <td style="min-width:250px">
@@ -542,6 +683,10 @@ function renderExpensesTab(plan, rentalNetTotal, passiveTotal, baseSpend) {
           <div class="field">
             <label for="exp-hc-cpi">Healthcare Inflation (%)</label>
             <input type="number" step="0.1" min="2" max="10" id="exp-hc-cpi" value="${hcPctStr}" />
+          </div>
+          <div class="field">
+            <label for="exp-prop-cpi">Property Tax Inflation (% · optional e.g. 2.0 CA Prop-13)</label>
+            <input type="number" step="0.1" min="0" max="8" id="exp-prop-cpi" placeholder="Same as CPI (${cpiPctStr}%)" value="${propTaxPctStr ?? ''}" />
           </div>
           <div class="field">
             <label>Go-Go Phase (Retire → Age 74) %</label>
@@ -827,8 +972,87 @@ function renderAccountsTab(plan, eff) {
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:10px">
         <label class="check-row"><input type="checkbox" id="pf-bond-tent" ${pf.useBondTent ? 'checked' : ''} /> 5-Yr Bond Tent (+${pf.bondTentExtraBondsPct}% bonds around retirement)</label>
         <label class="check-row"><input type="checkbox" id="pf-glide-5yr" ${pf.preRetireGlide5Yr ? 'checked' : ''} /> 5-Yr Pre-Retire Gradual Glide (linear ramp into target mix)</label>
+        <label class="check-row"><input type="checkbox" id="pf-acct-rev-glide" ${pf.reverseGlideOnFloor ? 'checked' : ''} /> Reverse Glide Path (shift to ${Math.round(pf.reverseGlideEquityPct ?? 75)}% equities once SS/Pension cover &ge;${Math.round(pf.reverseGlideFloorPct ?? 60)}% spending)</label>
       </div>
     </div>
+
+    ${(() => {
+      const holdings = Array.isArray(pf.holdings) ? pf.holdings : [];
+      const hSum = holdings.length ? summarizeHoldings(holdings) : null;
+      return `
+      <div class="card" id="card-holdings-import" data-calc="plan-holdings-csv">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Security-First Holdings Import (Google Sheets / Excel → Auto-Apply)</h2>
+            <p class="card-subtitle"><strong>Step 1 — Get a private copy:</strong> Open your own Google Sheet (live <code>=GOOGLEFINANCE</code> prices) or download Excel. <strong>Step 2 — Bring it back (auto-applies):</strong> Press <code>Ctrl+A → Ctrl+C</code> in your sheet and paste below, or upload <code>.xlsx</code> / <code>.csv</code> directly.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="btn btn-sm btn-secondary" id="btn-copy-gsheet-holdings" href="${HOLDINGS_TEMPLATE_COPY_URL}" target="_blank" rel="noopener noreferrer">📑 1. Make Google Sheet Copy ↗</a>
+            <a class="btn btn-sm btn-secondary" id="btn-dl-holdings-tpl" href="${HOLDINGS_TEMPLATE_DOWNLOAD_XLSX_URL}" target="_blank" rel="noopener noreferrer" download="Family-Assets-Snapshot-Copy.xlsx">↓ 1. Download Excel Copy (.xlsx)</a>
+            <label class="btn btn-sm btn-primary" style="cursor:pointer;margin:0">
+              ↑ 2. Upload .xlsx / .csv
+              <input type="file" id="holdings-csv-file" accept=".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
+            </label>
+          </div>
+        </div>
+        <details id="holdings-paste-box" ${_holdingsPasteOpen || !holdings.length ? 'open' : ''} style="margin-bottom:10px">
+          <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--accent)">Or Paste Straight From Google Sheets / Excel (Ctrl+A → Ctrl+C → Ctrl+V Auto-Applies)</summary>
+          <div style="margin-top:8px">
+            <textarea id="holdings-csv-text" rows="3" style="width:100%;font-family:var(--mono);font-size:12px" placeholder="Fastest (no file export): Copy rows in your Google Sheet or Excel copy (Ctrl+A → Ctrl+C) and paste (Ctrl+V) here — balances &amp; mix apply automatically!"></textarea>
+            <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-load-sample-holdings">Test Sample Data</button>
+              <button type="button" class="btn btn-xs btn-primary" id="btn-parse-holdings-paste">Apply Pasted Rows</button>
+            </div>
+          </div>
+        </details>
+        <div id="holdings-import-status" class="muted-sm" style="margin-bottom:8px"></div>
+        ${
+          hSum && holdings.length
+            ? `
+            <div class="callout callout-blue" style="margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+                <div>
+                  <strong>✓ ${holdings.length} Holdings Applied</strong> (${hSum.recognizedCount} recognized tickers) ·
+                  Total: <strong>${esc(fmtMoney(hSum.totalInvestable))}</strong> ·
+                  Inferred Mix: <strong>${hSum.allocationPct.equityPct}% Eq / ${hSum.allocationPct.bondPct}% Bond / ${hSum.allocationPct.cashPct}% Cash</strong> ·
+                  Implied Return: <strong>${hSum.impliedNominalReturnPct}%</strong> (Vol ${hSum.impliedVolatilityPct}%)
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-xs btn-secondary" id="btn-apply-holdings">Re-Sync Balances &amp; Mix</button>
+                  <button type="button" class="btn btn-xs btn-danger-soft" id="btn-clear-holdings">Clear Holdings</button>
+                </div>
+              </div>
+            </div>
+            ${
+              hSum.assetLocationFindings.length
+                ? `<div class="callout callout-amber" style="margin-bottom:10px">${hSum.assetLocationFindings.map((f) => `<div>• ${esc(f?.msg || f)}</div>`).join('')}</div>`
+                : ''
+            }
+            <div class="table-wrap" style="max-height:240px;overflow:auto">
+              <table class="data-table">
+                <thead><tr><th>Owner</th><th>Account</th><th>Tax Bucket</th><th>Ticker</th><th>Asset Type</th><th class="num">Balance ($)</th><th class="num">Cost Basis ($)</th></tr></thead>
+                <tbody>
+                  ${holdings
+                    .map(
+                      (h) => `
+                    <tr>
+                      <td>${esc(h.owner)}</td>
+                      <td>${esc(h.accountName || h.accountType)}</td>
+                      <td>${esc(h.taxTreatment)}</td>
+                      <td class="mono"><strong>${esc(h.ticker)}</strong>${h.recognized ? '' : ' <span class="muted-sm">(est.)</span>'}</td>
+                      <td>${esc(h.assetType)}</td>
+                      <td class="num">${esc(fmtMoney(h.balance))}</td>
+                      <td class="num">${esc(fmtMoney(h.costBasis))}</td>
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>`
+            : `<p class="muted-sm">No CSV holdings uploaded yet. Existing manual account balances above remain active until you upload &amp; click <strong>Apply Balances &amp; Mix to Plan</strong>.</p>`
+        }
+      </div>`;
+    })()}
   `;
 }
 
@@ -1156,6 +1380,89 @@ function bindPlanTabEvents(root, store, activeTab) {
         store.mutateActivePlan((p) => { p.otherIncome.splice(idx, 1); }, { immediate: true });
       });
     });
+
+    root.querySelector('#btn-add-pension')?.addEventListener('click', () => {
+      store.mutateActivePlan((p) => {
+        p.annuities = Array.isArray(p.annuities) ? p.annuities : [];
+        p.annuities.push({
+          id: `pen_${Date.now()}`,
+          name: 'Employer / State Pension',
+          type: 'pension',
+          owner: 'Primary',
+          annual: 24000,
+          startAge: 65,
+          endAge: 0,
+          cola: 0.02,
+          survivorPct: 50,
+          taxablePct: 100,
+          purchasePrice: 0,
+          fundFrom: 'cash',
+        });
+      }, { immediate: true });
+    });
+    root.querySelectorAll('[data-pen]').forEach((el) => {
+      const idx = parseInt(el.getAttribute('data-pen'), 10);
+      const field = el.getAttribute('data-field');
+      if (['owner'].includes(field)) {
+        el.addEventListener('change', (e) => {
+          store.mutateActivePlan((p) => {
+            if (p.annuities[idx]) p.annuities[idx][field] = e.target.value;
+          }, { immediate: true });
+        });
+      } else {
+        bindLive(el, (p, target) => {
+          const pen = p.annuities[idx];
+          if (!pen) return;
+          pen[field] = field === 'name' ? target.value : parseFloat(target.value) || 0;
+        });
+      }
+    });
+    root.querySelectorAll('[data-pen-pct]').forEach((el) => {
+      const idx = parseInt(el.getAttribute('data-pen-pct'), 10);
+      const field = el.getAttribute('data-field');
+      bindLive(el, (p, target) => {
+        if (p.annuities[idx]) {
+          p.annuities[idx][field] = Math.max(0, Math.min(8, parseFloat(target.value) || 0)) / 100;
+        }
+      });
+    });
+    root.querySelectorAll('[data-del-pen]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.getAttribute('data-del-pen'), 10);
+        store.mutateActivePlan((p) => { p.annuities.splice(idx, 1); }, { immediate: true });
+      });
+    });
+    bindLive(root.querySelector('#inc-p-wage-growth'), (p, target) => {
+      p.household.primary.salaryGrowth = Math.max(0, Math.min(12, parseFloat(target.value) || 0)) / 100;
+    });
+    bindLive(root.querySelector('#inc-s-wage-growth'), (p, target) => {
+      p.household.spouse.salaryGrowth = Math.max(0, Math.min(12, parseFloat(target.value) || 0)) / 100;
+    });
+
+    const updateSsCalcPreview = () => {
+      const avg = parseFloat(root.querySelector('#ss-calc-avg')?.value) || 0;
+      const yrs = parseFloat(root.querySelector('#ss-calc-yrs')?.value) || 1;
+      const out = root.querySelector('#ss-calc-out');
+      const est = estimateEarlyRetirementPia({ avgIndexedSalaryAnnual: avg, workingYears: yrs });
+      if (out) {
+        out.innerHTML = `${esc(fmtMoney(est.fraMonthlyPia))}/mo <span class="muted-sm">(${est.zeroYears} zero yrs · AIME ${esc(fmtMoney(est.aime))}/mo)</span>`;
+      }
+      return est;
+    };
+    root.querySelector('#ss-calc-avg')?.addEventListener('input', updateSsCalcPreview);
+    root.querySelector('#ss-calc-yrs')?.addEventListener('input', updateSsCalcPreview);
+    root.querySelector('#btn-apply-ss-p')?.addEventListener('click', () => {
+      const est = updateSsCalcPreview();
+      store.mutateActivePlan((p) => {
+        p.household.primary.ssFraMonthly = est.fraMonthlyPia;
+      }, { immediate: true });
+    });
+    root.querySelector('#btn-apply-ss-s')?.addEventListener('click', () => {
+      const est = updateSsCalcPreview();
+      store.mutateActivePlan((p) => {
+        p.household.spouse.ssFraMonthly = est.fraMonthlyPia;
+      }, { immediate: true });
+    });
   }
 
   if (activeTab === 'expenses') {
@@ -1170,6 +1477,21 @@ function bindPlanTabEvents(root, store, activeTab) {
           essential: false,
         });
       }, { immediate: true });
+    });
+    root.querySelectorAll('[data-add-exp-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [name, annualStr, essStr, inflType] = (btn.getAttribute('data-add-exp-preset') || '').split('|');
+        if (!name) return;
+        store.mutateActivePlan((p) => {
+          p.expenses.buckets.push({
+            id: `exp_${Date.now()}`,
+            name,
+            annual: Number(annualStr) || 6000,
+            essential: essStr === 'true',
+            ...(inflType && inflType !== 'cpi' ? { inflType } : {}),
+          });
+        }, { immediate: true });
+      });
     });
     root.querySelectorAll('[data-exp]').forEach((el) => {
       const idx = parseInt(el.getAttribute('data-exp'), 10);
@@ -1213,6 +1535,15 @@ function bindPlanTabEvents(root, store, activeTab) {
     });
     bindLive(root.querySelector('#exp-hc-cpi'), (p, target) => {
       p.expenses.healthcareInflation = (parseFloat(target.value) || 5.2) / 100;
+    });
+    bindLive(root.querySelector('#exp-prop-cpi'), (p, target) => {
+      const raw = target.value.trim();
+      if (!raw) {
+        p.expenses.propertyTaxInflation = null;
+      } else {
+        const pct = Math.max(-2, Math.min(10, parseFloat(raw) || 0));
+        p.expenses.propertyTaxInflation = pct / 100;
+      }
     });
     root.querySelector('#btn-add-evt')?.addEventListener('click', () => {
       store.mutateActivePlan((p) => {
@@ -1324,8 +1655,71 @@ function bindPlanTabEvents(root, store, activeTab) {
     root.querySelector('#pf-glide-5yr')?.addEventListener('change', (e) => {
       store.mutateActivePlan((p) => { p.portfolio.preRetireGlide5Yr = e.target.checked; }, { immediate: true });
     });
+    root.querySelector('#pf-acct-rev-glide')?.addEventListener('change', (e) => {
+      store.mutateActivePlan((p) => { p.portfolio.reverseGlideOnFloor = e.target.checked; }, { immediate: true });
+    });
     root.querySelector('#pf-rebalance-mode')?.addEventListener('change', (e) => {
       store.mutateActivePlan((p) => { p.portfolio.rebalanceMode = e.target.value; }, { immediate: true });
+    });
+
+    const applyParsedIntoPlan = (parsed) => {
+      const statusEl = root.querySelector('#holdings-import-status');
+      if (!parsed?.holdings?.length) {
+        if (statusEl) statusEl.textContent = 'No valid holding rows with balances > $0 found. Make sure Total Balance ($) or Shares & Price are filled.';
+        return;
+      }
+      store.mutateActivePlan((p) => {
+        applyHoldingsSummaryToPlan(p, parsed);
+      }, { immediate: true });
+    };
+    const loadCsvIntoPlan = (csvText) => applyParsedIntoPlan(parseHoldingsCsv(csvText || ''));
+    root.querySelector('#btn-dl-holdings-tpl')?.addEventListener('click', () => {
+      const statusEl = root.querySelector('#holdings-import-status');
+      if (statusEl) statusEl.textContent = 'Downloading your own .xlsx copy. Edit offline, then upload the .xlsx directly (no CSV export needed!).';
+    });
+    root.querySelector('#btn-copy-gsheet-holdings')?.addEventListener('click', () => {
+      const statusEl = root.querySelector('#holdings-import-status');
+      if (statusEl) statusEl.textContent = 'Opening Google Sheets "Make a copy". Fill your rows, then press Ctrl+A → Ctrl+C and paste below (auto-applies!).';
+    });
+    root.querySelector('#holdings-csv-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = await parseHoldingsUpload(file);
+        applyParsedIntoPlan(parsed);
+      } catch (err) {
+        const statusEl = root.querySelector('#holdings-import-status');
+        if (statusEl) statusEl.textContent = err?.message || 'Could not read file. Try exporting .csv or pasting from Google Sheets.';
+      }
+    });
+    root.querySelector('#holdings-paste-box')?.addEventListener('toggle', (e) => {
+      _holdingsPasteOpen = Boolean(e.currentTarget?.open);
+    });
+    root.querySelector('#holdings-csv-text')?.addEventListener('paste', () => {
+      setTimeout(() => {
+        const text = root.querySelector('#holdings-csv-text')?.value || '';
+        if (text.trim()) loadCsvIntoPlan(text);
+      }, 20);
+    });
+    root.querySelector('#btn-load-sample-holdings')?.addEventListener('click', () => {
+      const ta = root.querySelector('#holdings-csv-text');
+      if (ta) ta.value = buildHoldingsTemplateCsv(store.activePlan);
+      const statusEl = root.querySelector('#holdings-import-status');
+      if (statusEl) statusEl.textContent = 'Sample rows filled — click "Apply Pasted Rows" to test.';
+    });
+    root.querySelector('#btn-parse-holdings-paste')?.addEventListener('click', () => {
+      const text = root.querySelector('#holdings-csv-text')?.value || '';
+      loadCsvIntoPlan(text);
+    });
+    root.querySelector('#btn-apply-holdings')?.addEventListener('click', () => {
+      store.mutateActivePlan((p) => {
+        applyHoldingsSummaryToPlan(p, { holdings: p.portfolio.holdings || [] });
+      }, { immediate: true });
+    });
+    root.querySelector('#btn-clear-holdings')?.addEventListener('click', () => {
+      store.mutateActivePlan((p) => {
+        p.portfolio.holdings = [];
+      }, { immediate: true });
     });
   }
 

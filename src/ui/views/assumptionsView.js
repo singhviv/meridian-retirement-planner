@@ -191,8 +191,18 @@ export function renderAssumptionsView(root, store, opts = {}) {
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="badge" id="tax-pack-status-badge" title="Tax-rule packs loaded (${availYears.join(', ')})">${esc(statusLabel)} · ${availYears[0]}–${latestTaxYear}</span>
-          <button type="button" class="btn btn-secondary btn-xs" id="btn-refresh-tax-packs">Check for Tax Updates</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-refresh-tax-packs">↻ Check Tax Updates</button>
         </div></div>
+        <div class="v2-tax-fresh-grid">
+          <div class="v2-tax-fresh-box">
+            <strong>IRS Federal Release Cadence</strong>
+            <div class="muted-sm">Published annually every <strong>October</strong> for the upcoming tax year (Rev. Proc. brackets &amp; CMS IRMAA).</div>
+          </div>
+          <div class="v2-tax-fresh-box">
+            <strong>California FTB &amp; Auto-Refresh</strong>
+            <div class="muted-sm">CA FTB brackets release ~8–10 months later (following autumn). Auto-polls <code>tax-rules/index.json</code> on launch + every 6h${packStatus.lastCheckedAt ? ` · Last checked: ${esc(String(packStatus.lastCheckedAt).slice(0, 16).replace('T', ' '))} UTC` : ''}.</div>
+          </div>
+        </div>
         ${isStaleYear ? `
         <div class="callout callout-warn" style="margin:0 0 12px;padding:10px 12px;border-radius:8px;font-size:13px">
           <strong>Heads up:</strong> Calendar year is <strong>${effectiveStartYear}</strong>, while verified IRS/state tables currently extend through <strong>${latestTaxYear}</strong>. Brackets and deductions are automatically CPI-indexed from ${latestTaxYear}; click <em>Check for Tax Updates</em> once ${effectiveStartYear} tables are published.

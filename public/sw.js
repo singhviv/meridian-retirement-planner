@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meridian-public-pwa-v9';
+const CACHE_NAME = 'meridian-public-pwa-v10';
 
 function scopeUrl(rel) {
   return new URL(rel, self.registration.scope).href;

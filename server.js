@@ -27,7 +27,8 @@ app.use(express.static(distDir, {
     if (
       filePath.endsWith('index.html') ||
       filePath.endsWith('sw.js') ||
-      filePath.includes(`${path.sep}tax-rules${path.sep}`)
+      filePath.endsWith('manifest.json') ||
+      filePath.includes('/tax-rules/')
     ) {
       res.setHeader('Cache-Control', 'no-cache');
     }

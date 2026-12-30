@@ -6,6 +6,7 @@ import { getOperatingExpenseTotal, resolveWithdrawalConfig } from '../../data/de
 import { getDemoVideoForView } from '../../data/demoVideos.js';
 import { resolvePlanStartYear } from '../../data/taxTables2026.js';
 import { ASSISTANT_QUICK_CHIPS } from '../../engine/assistantGuide.js';
+import { analyzeRetirementPhases } from '../../engine/retirementPhases.js';
 import {
   captureAdvisorSnapshot,
   isChoiceAdvisorEnabled,
@@ -112,7 +113,7 @@ export function renderOverviewView(root, store) {
         </p>
       </div>
       <div class="btn-row">
-        <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
+        <a class="btn btn-secondary watch-demo-btn" href="${esc(demo.url)}" data-demo-key="${esc(demo.key || 'overview')}" target="_blank" rel="noopener noreferrer">▶ Watch Demo</a>
         ${
           isStreamlined
             ? `<button type="button" class="btn btn-secondary" id="ov-open-wizard">⚡ Quick Setup</button>`
@@ -122,6 +123,68 @@ export function renderOverviewView(root, store) {
         <button type="button" class="btn btn-primary" id="ov-go-plan">${isStreamlined ? 'Edit Inputs' : 'Edit Plan Inputs'}</button>
       </div>
     </div>
+
+    ${
+      store.justUnlockedOverview
+        ? `
+    <section class="ov-unlock-banner" id="ov-unlock-banner" aria-label="Workspace Unlocked Guide">
+      <div class="ov-unlock-head">
+        <div>
+          <strong>${
+            store.unlockStage >= 4
+              ? '🎉 All 5 Workspaces Are Unlocked — Explore Freely!'
+              : '🎉 Stage 1 Complete: Your Overview &amp; My Plan Are Ready'
+          }</strong>
+          <div class="muted-sm">
+            ${
+              store.unlockStage === 1
+                ? 'Start by reviewing your <strong>Retirement Phases</strong> and <strong>Plan Score</strong> below, or fine-tune details in <strong>My Plan</strong>. When ready, unfold <strong>Optimize</strong> next! (Re-run this wizard anytime using <code>?wizard=1</code> or <code>#wizard</code> in the URL.)'
+                : 'Try the quick toggles below anytime, or replay onboarding via <code>?wizard=1</code>.'
+            }
+          </div>
+        </div>
+        <button type="button" class="btn btn-xs btn-ghost" id="ov-dismiss-unlock">Got it ×</button>
+      </div>
+      <div class="ov-unlock-toggles">
+        <button type="button" class="btn btn-xs btn-secondary" id="ov-toggle-dollars-quick">💲 Dollars: ${dm === 'today' ? "Today's $ (click for Future $)" : "Future $ (click for Today's $)"}</button>
+        <button type="button" class="btn btn-xs btn-secondary" id="ov-toggle-hh-quick">💡 Hover Help: ${store.hoverHelp ? 'ON' : 'OFF'}</button>
+        <button type="button" class="btn btn-xs btn-secondary" id="ov-toggle-ch-quick">🧮 Formula Inspector (fx): ${store.calcHelp ? 'ON' : 'OFF'}</button>
+        <button type="button" class="btn btn-xs btn-secondary" id="ov-replay-wiz-quick">↺ Replay Wizard (?wizard=1)</button>
+        ${
+          store.unlockStage < 4
+            ? (() => {
+                const nextMap = {
+                  1: { st: 2, view: 'optimize', label: '✨ Next: Unfold Optimize (Roth & Guardrails) →' },
+                  2: { st: 3, view: 'explore', label: '⚡ Next: Unfold Explore & Stress Lab →' },
+                  3: { st: 4, view: 'action_center', label: '☑ Final Step: Unfold Action Center →' },
+                };
+                const nxt = nextMap[store.unlockStage] || nextMap[1];
+                return `<button type="button" class="btn btn-xs btn-primary" id="ov-unlock-next" data-next-stage="${nxt.st}" data-next-view="${nxt.view}">${nxt.label}</button>
+                        <button type="button" class="btn btn-xs btn-ghost" id="ov-unlock-all">Unlock All</button>`;
+              })()
+            : ''
+        }
+      </div>
+    </section>`
+        : store.uxMode !== 'classic' && store.unlockStage > 0 && store.unlockStage < 4
+          ? (() => {
+              const nextMap = {
+                1: { st: 2, view: 'optimize', title: 'Optimize (Roth, Guardrails & Taxes)', label: '✨ Next: Unfold Optimize →' },
+                2: { st: 3, view: 'explore', title: 'Explore & Stress Lab', label: '⚡ Next: Unfold Explore & Stress →' },
+                3: { st: 4, view: 'action_center', title: 'Action Center (PDF / Google Doc)', label: '☑ Final: Unfold Action Center →' },
+              };
+              const nxt = nextMap[store.unlockStage];
+              return `
+      <div class="ov-tour-strip" id="ov-stage-nudge">
+        <span>🧭 <strong>Stage ${store.unlockStage} of 4 Unlocked:</strong> Ready to go deeper into <strong>${esc(nxt.title)}</strong>?</span>
+        <div class="btn-row">
+          <button type="button" class="btn btn-xs btn-primary" id="ov-unlock-next" data-next-stage="${nxt.st}" data-next-view="${nxt.view}">${nxt.label}</button>
+          <button type="button" class="btn btn-xs btn-ghost" id="ov-unlock-all">Unlock All</button>
+        </div>
+      </div>`;
+            })()
+          : ''
+    }
 
     ${
       isStreamlined
@@ -307,6 +370,50 @@ export function renderOverviewView(root, store) {
       </div>
       ${isStreamlined ? '' : '<span class="plan-summary-note">Tip: Press <strong>?</strong> for live number breakdowns on any card</span>'}
     </div>
+
+    ${(() => {
+      const phRes = analyzeRetirementPhases(plan, base, mc);
+      return `
+      <section class="card v2-phases-card" id="ov-phases-roadmap" aria-label="Retirement Phases Roadmap">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">🧭 Your Retirement Phases &amp; Plain-English Decisions</h2>
+            <p class="card-subtitle">Instead of treating 30–40 years as one flat block, Meridian maps your distinct life transitions and the key decisions inside each phase.</p>
+          </div>
+          <div class="btn-row">
+            <span class="badge ${phRes.rmdTargetMet ? 'badge-green' : 'badge-amber'}">
+              Age-75 Pre-Tax: ${esc(fmtCompact(phRes.preTaxAt75Real))} vs. ${esc(fmtCompact(phRes.targetPreTaxAt75))} Target
+            </span>
+          </div>
+        </div>
+        <div class="v2-explainer-strip">
+          <div><strong>What Your ${mc.successRate}% Score Means:</strong> ${esc(phRes.headlinePlainEnglish)}</div>
+        </div>
+        <div class="v2-phase-grid">
+          ${phRes.phases
+            .map(
+              (ph, idx) => `
+            <div class="v2-phase-card">
+              <div>
+                <div class="v2-phase-top">
+                  <div>
+                    <div class="v2-phase-kicker">Phase ${idx + 1} · ${esc(ph.kicker)}</div>
+                    <h3 class="v2-phase-title">${esc(ph.title)}</h3>
+                  </div>
+                  <span class="badge ${esc(ph.badgeCls)}">${esc(ph.statusTag)}</span>
+                </div>
+                <div class="v2-phase-body">${esc(ph.situation)}</div>
+                <div class="v2-phase-decision">${esc(ph.decision)}</div>
+              </div>
+              <div style="margin-top:8px">
+                <button type="button" class="btn btn-xs btn-secondary" data-phase-view="${esc(ph.ctaView)}" data-phase-tab="${esc(ph.ctaTab || '')}">${esc(ph.ctaLabel)}</button>
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </section>`;
+    })()}
 
     <div class="grid-2-1">
       <div class="card" data-help="chart-fan">
@@ -497,6 +604,21 @@ export function renderOverviewView(root, store) {
     window.dispatchEvent(new CustomEvent('meridian:open-wizard', { detail: { startBlank: false } }));
   root.querySelector('#ov-open-wizard')?.addEventListener('click', openWizard);
   root.querySelector('#ov-strip-wizard')?.addEventListener('click', openWizard);
+  root.querySelector('#ov-dismiss-unlock')?.addEventListener('click', () => store.dismissUnlockBanner());
+  root.querySelector('#ov-toggle-dollars-quick')?.addEventListener('click', () => {
+    store.setDollarMode(store.dollarMode === 'today' ? 'future' : 'today');
+  });
+  root.querySelector('#ov-toggle-hh-quick')?.addEventListener('click', () => store.toggleHoverHelp());
+  root.querySelector('#ov-toggle-ch-quick')?.addEventListener('click', () => store.toggleCalcHelp());
+  root.querySelector('#ov-replay-wiz-quick')?.addEventListener('click', openWizard);
+  root.querySelector('#ov-unlock-next')?.addEventListener('click', (e) => {
+    const st = parseInt(e.currentTarget.getAttribute('data-next-stage') || '2', 10);
+    const view = e.currentTarget.getAttribute('data-next-view') || 'optimize';
+    store.advanceUnlockStage(st, { goToView: view });
+  });
+  root.querySelector('#ov-unlock-all')?.addEventListener('click', () => {
+    store.advanceUnlockStage(4, { goToView: 'overview', showUnlockBanner: true });
+  });
 
   root.querySelector('#ov-draft-apply')?.addEventListener('click', () => store.commitWhatIfDraft());
   root.querySelector('#ov-draft-save-sc')?.addEventListener('click', () => {
@@ -524,6 +646,17 @@ export function renderOverviewView(root, store) {
       const tab = btn.getAttribute('data-flow-tab');
       if (tab) store.activePlanTab = tab;
       if (v) store.setActiveView(v);
+    });
+  });
+  root.querySelectorAll('[data-phase-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.getAttribute('data-phase-tab');
+      if (store.uxMode === 'classic') {
+        store.setActiveView(tab || 'roth');
+      } else {
+        if (tab) store.setActiveOptimizeTab(tab);
+        store.setActiveView(btn.getAttribute('data-phase-view') || 'optimize');
+      }
     });
   });
   root.querySelectorAll('[data-flow-scroll]').forEach((btn) => {

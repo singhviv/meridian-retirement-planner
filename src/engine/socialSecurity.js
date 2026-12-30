@@ -145,3 +145,44 @@ export function buildSocialSecurityHeatmap(plan) {
 
   return { ages, hasSpouse: true, grid, best, minVal, maxVal };
 }
+
+// Early-Retirement 35-Year AIME & 2026 Bend-Point PIA Estimator (per SSA statutory formula)
+// Helps early retirees see how fewer than 35 working years affects monthly FRA (Age 67) benefit.
+export function estimateEarlyRetirementPia({
+  avgIndexedSalaryAnnual = 120000,
+  workingYears = 30,
+  bend1 = 1226,
+  bend2 = 7391,
+  claimAge = 67,
+} = {}) {
+  const yrs = Math.max(0, Math.min(35, Number(workingYears) || 0));
+  const salary = Math.max(0, Number(avgIndexedSalaryAnnual) || 0);
+  const aime = (salary * yrs) / 420; // 35 years × 12 months = 420 divisor
+  let pia = 0;
+  if (aime <= bend1) {
+    pia = aime * 0.9;
+  } else if (aime <= bend2) {
+    pia = bend1 * 0.9 + (aime - bend1) * 0.32;
+  } else {
+    pia = bend1 * 0.9 + (bend2 - bend1) * 0.32 + (aime - bend2) * 0.15;
+  }
+  const full35Aime = (salary * 35) / 420;
+  let full35Pia = 0;
+  if (full35Aime <= bend1) full35Pia = full35Aime * 0.9;
+  else if (full35Aime <= bend2) full35Pia = bend1 * 0.9 + (full35Aime - bend1) * 0.32;
+  else full35Pia = bend1 * 0.9 + (bend2 - bend1) * 0.32 + (full35Aime - bend2) * 0.15;
+
+  const zeroYears = Math.max(0, 35 - yrs);
+  const adjFactor = getSsAdjustmentFactor(claimAge, 67);
+  return {
+    aime: Math.round(aime),
+    fraMonthlyPia: Math.round(pia),
+    claimedMonthly: Math.round(pia * adjFactor),
+    full35FraMonthlyPia: Math.round(full35Pia),
+    earlyRetirePenaltyPct: full35Pia > 0 ? Math.round(((full35Pia - pia) / full35Pia) * 100) : 0,
+    zeroYears,
+    bend1,
+    bend2,
+  };
+}
+

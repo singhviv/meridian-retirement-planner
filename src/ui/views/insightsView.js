@@ -7,6 +7,8 @@ let tornadoMetric = 'heirReal';
 let optimizerResult = null;
 let optimizerKey = '';
 let optimizerObjective = 'heir';
+let widowDeceased = 'spouse';
+let widowCustomAge = null;
 const memo = new Map();
 function cached(tag, plan, fn) {
   const k = tag + JSON.stringify(plan);
@@ -25,7 +27,9 @@ export function renderInsightsView(root, store) {
   const planKey = JSON.stringify(plan);
   if (optimizerKey !== planKey) optimizerResult = null;
   const tor = cached(`tor:${tornadoMetric}`, plan, () => buildSensitivityTornado(plan, tornadoMetric));
-  const widow = cached('widow', plan, () => analyzeWidowPenalty(plan));
+  const widow = cached(`widow:${widowDeceased}:${widowCustomAge ?? 'auto'}`, plan, () =>
+    analyzeWidowPenalty(plan, { deathAge: widowCustomAge, deceased: widowDeceased })
+  );
   const taxLaw = cached('taxlaw', plan, () => compareTaxLawScenarios(plan));
   const maxAbs = Math.max(1, ...tor.bars.flatMap((b) => [Math.abs(b.low), Math.abs(b.high)]));
   const metricLabel = { heirReal: "heirs' after-tax inheritance", endingReal: 'ending portfolio', taxReal: 'lifetime taxes' }[tornadoMetric];
@@ -102,16 +106,29 @@ export function renderInsightsView(root, store) {
       <div class="card" data-help="card-widow-penalty">
         <div class="card-header"><div>
           <h2 class="card-title">Widow(er)'s tax penalty ${termInfoBtn('term-widow-trap', "Explain Widow's Tax Trap")} <span class="hh-q">?</span></h2>
-          <p class="card-subtitle">${widow.applicable ? `If ${esc(widow.deceasedName)} dies when ${esc(widow.survivorName)} is ${widow.deathAge}, the survivor files Single on nearly the same income — narrower brackets, half the IRMAA threshold.` : 'Applies to married households.'}</p>
+          <p class="card-subtitle">${widow.applicable ? `If ${esc(widow.deceasedName)} dies at ${esc(plan.household.primary?.name || 'Primary')} age ${widow.deathAge}, ${esc(widow.survivorName)} shifts to Single brackets &amp; half the IRMAA threshold.` : 'Applies to married households.'}</p>
         </div></div>
         ${widow.applicable ? `
+        <div class="v2-slider-row">
+          <div class="field" style="min-width:140px;flex:0 0 auto">
+            <label for="widow-deceased">Early Death Test</label>
+            <select id="widow-deceased" class="input-inline">
+              <option value="spouse" ${widow.deceased === 'spouse' ? 'selected' : ''}>${esc(plan.household.spouse?.name || 'Spouse')} passes early</option>
+              <option value="primary" ${widow.deceased === 'primary' ? 'selected' : ''}>${esc(plan.household.primary?.name || 'Primary')} passes early</option>
+            </select>
+          </div>
+          <div class="field" style="flex:1;min-width:190px">
+            <label for="widow-age-slider">Test Death Age (${esc(plan.household.primary?.name || 'Primary')} Age: <strong>${widow.deathAge}</strong>)</label>
+            <input id="widow-age-slider" type="range" min="55" max="90" step="1" value="${widow.deathAge}" />
+          </div>
+        </div>
         <div class="table-wrap"><table class="data-table compact">
           <thead><tr><th>Conversion policy</th><th class="num">Survivor avg. marginal</th><th class="num">IRMAA years</th><th class="num">Heirs (widow case)</th></tr></thead>
           <tbody>${widow.rows.map((r) => `<tr ${r.policy === curPolicy ? 'style="font-weight:600"' : ''}>
             <td>${esc(r.policyName)}${r.policy === curPolicy ? ' <span class="badge">current</span>' : ''}${r.policy === widow.best.policy ? ' <span class="badge badge-green">best</span>' : ''}</td>
             <td class="num">${r.survivorAvgMarginalPct}%</td><td class="num">${r.survivorIrmaaYears}</td><td class="num">${esc(fmtCompact(r.widowHeirReal))}</td></tr>`).join('')}</tbody>
         </table></div>
-        <p class="muted-sm">Converting more while both spouses file jointly shrinks the IRA the survivor must later draw at Single rates.</p>` : ''}
+        <p class="muted-sm">Drag the slider to test early spouse loss (e.g. Age 62 vs. 75). Converting more pre-tax IRA dollars while both file jointly protects the survivor from Single-filer bracket compression.</p>` : ''}
       </div>
 
       <div class="card" data-help="card-tax-law">
@@ -131,6 +148,14 @@ export function renderInsightsView(root, store) {
 
   root.querySelector('#tornado-metric')?.addEventListener('change', (e) => {
     tornadoMetric = e.target.value;
+    renderInsightsView(root, store);
+  });
+  root.querySelector('#widow-deceased')?.addEventListener('change', (e) => {
+    widowDeceased = e.target.value;
+    renderInsightsView(root, store);
+  });
+  root.querySelector('#widow-age-slider')?.addEventListener('input', (e) => {
+    widowCustomAge = Number(e.target.value);
     renderInsightsView(root, store);
   });
   root.querySelector('#opt-objective')?.addEventListener('change', (e) => {

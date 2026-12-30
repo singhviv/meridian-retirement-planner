@@ -117,6 +117,7 @@ export function createDemoPlan() {
       curve: 'smile', // 'smile' | 'flat' | 'custom'
       inflationRate: 0.026,
       healthcareInflation: 0.052,
+      propertyTaxInflation: null, // optional separate property-tax inflation (e.g. 0.02 CA Prop-13 cap)
       goGoPct: 105,
       slowGoPct: 88,
       noGoPct: 78,
@@ -175,6 +176,10 @@ export function createDemoPlan() {
       targetCashPct: 5,
       maintainUntilAge: 80,
       postTargetEquityPct: 45,
+      reverseGlideOnFloor: false,
+      reverseGlideFloorPct: 60,
+      reverseGlideEquityPct: 75,
+      holdings: [],
       useBondTent: true,
       bondTentYears: 5,
       bondTentExtraBondsPct: 15,
@@ -253,6 +258,8 @@ export function createDemoPlan() {
       rothStartAge: 60,
       rothEndAge: 74,
       rothTaxSource: 'brokerage', // 'brokerage' | 'ira'
+      targetPreTaxAt75: 200000, // target 401k/IRA balance by age 75 to prevent RMD & widow tax spikes
+      preservePreTaxFloor: true, // keep at least target floor in Pre-Tax to soak up 0% Standard/Senior deductions, QCDs & LTC offsets
       irmaaBuffer: 4000,
       acaCliffGuard: false, // cap pre-65 Roth conversions below 400% FPL
       acaBuffer: 2000,

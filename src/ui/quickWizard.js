@@ -2,13 +2,15 @@ import { esc, fmtCompact } from './format.js';
 import { deepClone, createBlankPlan } from '../data/defaults.js';
 import { STATE_CODES, STATE_DATA } from '../data/stateData.js';
 import { runMonteCarlo } from '../engine/monteCarlo.js';
+import { runProjection } from '../engine/simulation.js';
+import { analyzeRetirementPhases } from '../engine/retirementPhases.js';
 import { ROTH_POLICIES } from '../engine/optimizers.js';
 
 const STEPS = [
   { title: 'You & Retirement', sub: 'Ages, partner & tax state' },
   { title: 'Savings Today', sub: 'Pre-tax, Roth, taxable & cash' },
-  { title: 'Income & Spending', sub: 'Salaries, Social Security & budget' },
-  { title: 'Home & Strategy', sub: 'Home equity & smart guardrails' },
+  { title: 'Income & Spending', sub: 'Salaries, raise, pension, SS & budget' },
+  { title: 'Phases & Strategy', sub: 'Detected phases, 401k target & guardrails' },
 ];
 
 export function openQuickSetupWizard(store, { startBlank = false } = {}) {
@@ -25,6 +27,8 @@ export function openQuickSetupWizard(store, { startBlank = false } = {}) {
 
   const readSpendTotal = () =>
     (draft.expenses?.buckets || []).reduce((s, b) => s + (Number(b.annual) || 0), 0);
+
+  const firstPension = () => (draft.annuities || []).find((a) => a.type === 'pension') || null;
 
   const computeLiveScore = () => {
     try {
@@ -66,9 +70,39 @@ export function openQuickSetupWizard(store, { startBlank = false } = {}) {
     } else if (step === 2) {
       draft.household.primary.salary = Math.max(0, Number(body.querySelector('#wz-p-sal')?.value) || 0);
       draft.household.primary.ssFraMonthly = Math.max(0, Number(body.querySelector('#wz-p-ss')?.value) || 0);
+      const raiseRate = Math.max(0, Math.min(12, Number(body.querySelector('#wz-sal-growth')?.value) ?? 3)) / 100;
+      draft.household.primary.salaryGrowth = raiseRate;
       if (draft.household.includeSpouse) {
         draft.household.spouse.salary = Math.max(0, Number(body.querySelector('#wz-s-sal')?.value) || 0);
         draft.household.spouse.ssFraMonthly = Math.max(0, Number(body.querySelector('#wz-s-ss')?.value) || 0);
+        draft.household.spouse.salaryGrowth = raiseRate;
+      }
+      const penAmt = Math.max(0, Number(body.querySelector('#wz-pension-amt')?.value) || 0);
+      const penAge = Math.max(45, Math.min(80, Number(body.querySelector('#wz-pension-age')?.value) || 62));
+      const penOwner = body.querySelector('#wz-pension-owner')?.value || 'Primary';
+      draft.annuities = (draft.annuities || []).filter((a) => a.id !== 'wz_pension');
+      if (penAmt > 0) {
+        const idx = (draft.annuities || []).findIndex((a) => a.type === 'pension');
+        if (idx >= 0) {
+          draft.annuities[idx].annual = penAmt;
+          draft.annuities[idx].startAge = penAge;
+          draft.annuities[idx].owner = penOwner;
+        } else {
+          draft.annuities.push({
+            id: 'wz_pension',
+            name: 'Employer / State Pension',
+            type: 'pension',
+            owner: penOwner,
+            annual: penAmt,
+            startAge: penAge,
+            endAge: 0,
+            cola: '0.015',
+            survivorPct: 50,
+            taxablePct: 100,
+            purchasePrice: 0,
+            fundFrom: 'cash',
+          });
+        }
       }
       const totalSpend = Math.max(12000, Number(body.querySelector('#wz-spend')?.value) || 80000);
       const essRatio = Math.max(0.3, Math.min(0.95, (Number(body.querySelector('#wz-ess-pct')?.value) || 65) / 100));
@@ -87,6 +121,8 @@ export function openQuickSetupWizard(store, { startBlank = false } = {}) {
       draft.strategy.spendingPolicy = body.querySelector('#wz-guardrails')?.checked ? 'risk_based_guardrails' : 'fixed_real';
       draft.strategy.acaCliffGuard = Boolean(body.querySelector('#wz-aca-guard')?.checked);
       draft.strategy.rothPolicy = body.querySelector('#wz-roth-pol')?.value || draft.strategy.rothPolicy;
+      draft.strategy.rothTaxSource = body.querySelector('#wz-roth-src')?.value || draft.strategy.rothTaxSource || 'brokerage';
+      draft.strategy.targetPreTaxAt75 = Math.max(0, Number(body.querySelector('#wz-target75')?.value) ?? 200000);
     }
   };
 
@@ -107,6 +143,8 @@ export function openQuickSetupWizard(store, { startBlank = false } = {}) {
     const spendTotal = readSpendTotal() || 80000;
     const essSum = (draft.expenses?.buckets || []).filter((b) => b.essential !== false).reduce((s, b) => s + (Number(b.annual) || 0), 0);
     const essPct = Math.round((essSum / Math.max(1, spendTotal)) * 100);
+    const salRaisePct = ((Number(hh.primary.salaryGrowth ?? 0.03)) * 100).toFixed(1);
+    const pen = firstPension();
 
     let stepHtml = '';
     if (step === 0) {
@@ -136,7 +174,7 @@ export function openQuickSetupWizard(store, { startBlank = false } = {}) {
       `;
     } else if (step === 1) {
       stepHtml = `
-        <p class="muted-sm" style="margin-top:0">Enter rough combined totals across accounts (you can itemize individual accounts or import a brokerage CSV later). Current spendable total: <strong>${esc(fmtCompact(totalInvestable))}</strong></p>
+        <p class="muted-sm" style="margin-top:0">Enter lump-sum balances below (zero bank logins needed), or download/upload our air-gapped <strong>Holdings Template (.csv)</strong> inside <strong>My Plan → Accounts</strong>. Current spendable total: <strong>${esc(fmtCompact(totalInvestable))}</strong></p>
         <div class="form-grid-2">
           <div class="field"><label for="wz-pretax">Pre-Tax 401(k) / Traditional IRA ($)</label><input id="wz-pretax" type="number" step="5000" min="0" value="${Math.round(acc.preTax || 0)}" /></div>
           <div class="field"><label for="wz-roth">Roth IRA / Roth 401(k) ($)</label><input id="wz-roth" type="number" step="5000" min="0" value="${Math.round(acc.roth || 0)}" /></div>
@@ -154,31 +192,54 @@ export function openQuickSetupWizard(store, { startBlank = false } = {}) {
           ${hh.includeSpouse ? `
           <div class="field"><label for="wz-s-sal">${esc(hh.spouse.name)}'s Current Salary ($/yr)</label><input id="wz-s-sal" type="number" step="5000" min="0" value="${Math.round(hh.spouse.salary || 0)}" /></div>
           <div class="field"><label for="wz-s-ss">${esc(hh.spouse.name)} Est. Social Security at 67 ($/mo)</label><input id="wz-s-ss" type="number" step="100" min="0" value="${Math.round(hh.spouse.ssFraMonthly || 0)}" /></div>` : ''}
+          <div class="field"><label for="wz-sal-growth">Expected Annual Wage Growth (%)</label><input id="wz-sal-growth" type="number" step="0.5" min="0" max="12" value="${salRaisePct}" /><span class="field-hint">Annual raise while still working (e.g. match CPI or company average).</span></div>
+          <div class="field"><label for="wz-pension-amt">Employer / State Pension ($/yr, 0 if none)</label><input id="wz-pension-amt" type="number" step="1000" min="0" value="${Math.round(pen?.annual || 0)}" /></div>
+          <div class="field"><label for="wz-pension-age">Pension Start Age</label><input id="wz-pension-age" type="number" min="45" max="80" value="${Math.round(pen?.startAge || 62)}" /></div>
+          ${hh.includeSpouse ? `<div class="field"><label for="wz-pension-owner">Pension Owner</label><select id="wz-pension-owner"><option value="Primary" ${pen?.owner !== 'Spouse' ? 'selected' : ''}>${esc(hh.primary.name)}</option><option value="Spouse" ${pen?.owner === 'Spouse' ? 'selected' : ''}>${esc(hh.spouse.name)}</option></select></div>` : ''}
           <div class="field"><label for="wz-spend">Target Retirement Spending ($/yr, Today's $)</label><input id="wz-spend" type="number" step="2000" min="12000" value="${Math.round(spendTotal)}" /><span class="field-hint">Excludes income taxes &amp; ACA premiums (Meridian adds those automatically).</span></div>
           <div class="field"><label for="wz-ess-pct">Essential Share of Spending (%)</label><input id="wz-ess-pct" type="number" min="30" max="95" value="${essPct}" /><span class="field-hint">Core bills/housing vs. flexible travel &amp; discretionary spending.</span></div>
         </div>
+        <div class="callout" style="margin-top:10px;font-size:12px">
+          <strong>Where to get your SS number:</strong> Visit <a href="https://www.ssa.gov/myaccount/" target="_blank" rel="noopener noreferrer">ssa.gov/myaccount ↗</a> → view your statement’s <em>Full Retirement Age (67)</em> monthly estimate (for early retirees, you can also adjust for zero-earning years using the 35-Yr AIME tool inside <strong>My Plan → Income &amp; SS</strong>).
+        </div>
       `;
     } else {
+      const previewProj = runProjection(draft);
+      const previewPhases = analyzeRetirementPhases(draft, previewProj, { successRate: score });
       stepHtml = `
         <div class="form-grid-2">
           <div class="field"><label for="wz-home-val">Primary Home Market Value ($)</label><input id="wz-home-val" type="number" step="10000" min="0" value="${Math.round(draft.realEstate?.primary?.marketValue || 0)}" /></div>
           <div class="field"><label for="wz-home-debt">Primary Mortgage Remaining ($)</label><input id="wz-home-debt" type="number" step="5000" min="0" value="${Math.round(draft.realEstate?.primary?.mortgageBalance || 0)}" /></div>
+          <div class="field">
+            <label for="wz-roth-pol">Roth Conversion Strategy</label>
+            <select id="wz-roth-pol">
+              ${ROTH_POLICIES.map((p) => `<option value="${p.id}" ${draft.strategy.rothPolicy === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="wz-roth-src">Pay Conversion Tax From</label>
+            <select id="wz-roth-src">
+              <option value="brokerage" ${draft.strategy.rothTaxSource === 'brokerage' ? 'selected' : ''}>Taxable Brokerage / Cash (Max Roth)</option>
+              <option value="ira" ${draft.strategy.rothTaxSource === 'ira' ? 'selected' : ''}>Pre-Tax 401(k) / IRA (Shrink RMDs Faster)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="wz-target75">Target Age-75 401(k)/IRA Balance ($)</label>
+            <input id="wz-target75" type="number" step="25000" min="0" value="${Math.round(draft.strategy.targetPreTaxAt75 ?? 200000)}" />
+          </div>
         </div>
-        <div class="field" style="margin-top:10px">
-          <label for="wz-roth-pol">Roth Conversion Strategy</label>
-          <select id="wz-roth-pol">
-            ${ROTH_POLICIES.map((p) => `<option value="${p.id}" ${draft.strategy.rothPolicy === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
-          </select>
-        </div>
-        <label class="check-row" style="margin-top:10px">
-          <input id="wz-guardrails" type="checkbox" ${(draft.strategy.spendingPolicy || 'risk_based_guardrails') === 'risk_based_guardrails' ? 'checked' : ''} />
-          <span><strong>Enable Risk-Based Spending Guardrails</strong> (automatically adjusts budget up/down within safe bounds)</span>
-        </label>
         <label class="check-row" style="margin-top:8px">
-          <input id="wz-aca-guard" type="checkbox" ${draft.strategy.acaCliffGuard ? 'checked' : ''} />
-          <span><strong>Protect Pre-65 Health Insurance Subsidies</strong> (keeps Roth conversions under ACA 400% FPL cliff)</span>
+          <input id="wz-guardrails" type="checkbox" ${(draft.strategy.spendingPolicy || 'risk_based_guardrails') === 'risk_based_guardrails' ? 'checked' : ''} />
+          <span><strong>Enable Risk-Based Spending Guardrails</strong> (adjusts budget dynamically if needed)</span>
         </label>
-        <p class="muted-sm" style="margin-top:10px">Need to add rental properties, pensions, or custom expenses? You can fine-tune every detail anytime inside <strong>My Plan</strong>.</p>
+        <label class="check-row" style="margin-top:6px">
+          <input id="wz-aca-guard" type="checkbox" ${draft.strategy.acaCliffGuard ? 'checked' : ''} />
+          <span><strong>Protect Pre-65 ACA Subsidies</strong> (cap conversions below 400% FPL)</span>
+        </label>
+        <div class="callout callout-blue" style="margin-top:10px;font-size:12px">
+          <strong>Your ${previewPhases.phases.length} Detected Retirement Phases:</strong>
+          ${previewPhases.phases.map((ph, i) => `<div>• <strong>Phase ${i + 1} (${esc(ph.title)}):</strong> ${esc(ph.statusTag)}</div>`).join('')}
+        </div>
       `;
     }
 
@@ -205,7 +266,7 @@ export function openQuickSetupWizard(store, { startBlank = false } = {}) {
           ${
             step < STEPS.length - 1
               ? '<button type="button" class="btn btn-primary" id="wz-next">Next Step →</button>'
-              : '<button type="button" class="btn btn-primary" id="wz-finish">Save &amp; View Overview ✓</button>'
+              : '<button type="button" class="btn btn-primary" id="wz-finish">Save &amp; View Phases Roadmap ✓</button>'
           }
         </div>
       </div>

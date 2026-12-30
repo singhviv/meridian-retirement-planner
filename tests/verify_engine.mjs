@@ -753,4 +753,130 @@ assert.ok(ddCmp.length === 4 && spCmp.length === 3, 'Decoupled compareDrawdownOr
   assert.equal(rRbg.primary?.view, 'withdrawals', 'Risk-based guardrails query routes to withdrawals view');
 }
 
-console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (24/24 suites)');
+// =====================================================================
+// 25. Meridian v2 Manish Review Upgrades (Phases, Holdings CSV, Reverse Glide, AIME, Widow Slider)
+// =====================================================================
+{
+  const { analyzeRetirementPhases, computeShortfallGuardrailSchedule } = await import('../src/engine/retirementPhases.js');
+  const { buildHoldingsTemplateCsv, parseHoldingsCsv } = await import('../src/engine/holdingsTemplate.js');
+  const { estimateEarlyRetirementPia } = await import('../src/engine/socialSecurity.js');
+  const { getPortfolioMixForAge } = await import('../src/engine/simulation.js');
+  const { analyzeWidowPenalty } = await import('../src/engine/insights.js');
+
+  const p = createDemoPlan();
+  p.household.primary.retireAge = 58;
+  p.household.spouse.retireAge = 62; // Staggered retirement
+  const proj = runProjection(p);
+  assert.ok(Number.isFinite(proj.summary.preTaxAt75Real), 'preTaxAt75Real exposed in summary');
+
+  const phases = analyzeRetirementPhases(p, proj, { successRate: 92 });
+  assert.ok(phases.phases.some((ph) => ph.id === 'staggered_transition'), 'Detects staggered spouse working phase');
+  assert.ok(phases.phases.some((ph) => ph.id === 'aca_bridge'), 'Detects Pre-65 ACA bridge & conversion fork');
+  assert.ok(phases.phases.some((ph) => ph.id === 'ss_reverse_glide'), 'Detects SS & income floor horizon');
+
+  const gSched = computeShortfallGuardrailSchedule(p, proj.rows);
+  assert.ok(gSched.length >= 20 && gSched[0].guardrail8Yr >= gSched[0].guardrail5Yr, '5-8 year shortfall guardrail totals computed accurately');
+
+  // Holdings template download -> batch parse round-trip
+  const csv = buildHoldingsTemplateCsv(p);
+  const parsed = parseHoldingsCsv(csv);
+  assert.ok(parsed.holdings.length >= 8, 'Parses all template holdings rows');
+  assert.ok(parsed.summary.totals.preTax > 1000000 && parsed.summary.totals.roth > 300000, 'Rolls up template holdings by tax treatment');
+  assert.ok(parsed.summary.impliedNominalReturnPct > 5 && parsed.summary.impliedVolatilityPct > 8, 'Computes ticker-weighted return and volatility');
+
+  // Google Sheet ("Family Assets Snapshot") export format: Row 1 merged banner + Row 2 headers
+  const gsheetCsv = [
+    'Investments and Savings,,,,,,,,,',
+    'Account Owner,Account Type,Account Name,Tax Treatment,Ticker Symbol,Asset Type,# Of Shares,Price ($) - Computed,Total Balance ($) - Computed,Cost Basis ($)',
+    'Primary,Tranditional IRA,Rollover IRA,Pre-Tax,VTI,Equity ETF,1000,280,280000,150000',
+    'Spouse,Roth IRA,Spouse Roth,Tax-Free,VXUS,Equity ETF,500,64,32000,24000',
+    ',401K,,,,,,,,',
+  ].join('\n');
+  const gsParsed = parseHoldingsCsv(gsheetCsv);
+  assert.equal(gsParsed.holdings.length, 2, 'Skips Row-1 title banner and blank template rows');
+  assert.equal(gsParsed.summary.totals.preTax, 280000, 'Classifies Tranditional IRA into preTax');
+  assert.equal(gsParsed.summary.totals.roth, 32000, 'Classifies Roth IRA into roth');
+
+  // Direct Google Sheets Ctrl+C / Ctrl+V TSV paste containing formatted currency commas ($280,000)
+  const { parseHoldingsXlsxBuffer } = await import('../src/engine/holdingsTemplate.js');
+  const tsvPaste = [
+    'Investments and Savings\t\t\t\t\t\t\t\t\t',
+    'Account Owner\tAccount Type\tAccount Name\tTax Treatment\tTicker Symbol\tAsset Type\t# Of Shares\tPrice ($) - Computed\tTotal Balance ($) - Computed\tCost Basis ($)',
+    'Primary\tBrokerage\tJoint Taxable\tTaxable\tVTI\tEquity ETF\t1,000\t$280.00\t$280,000\t$150,000',
+  ].join('\n');
+  const tsvParsed = parseHoldingsCsv(tsvPaste);
+  assert.equal(tsvParsed.holdings.length, 1, 'Parses TSV clipboard paste from Google Sheets');
+  assert.equal(tsvParsed.summary.totals.brokerage, 280000, 'Preserves formatted $280,000 comma numbers in TSV paste');
+  assert.equal(tsvParsed.holdings[0].costBasis, 150000, 'Preserves formatted $150,000 cost basis in TSV paste');
+
+  // Real XLSX (ZIP + XML) reader check using zlib/DecompressionStream
+  const fsSync = await import('node:fs');
+  const xlsxSamplePath = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/ede6526a-a433-4257-935d-1f10a2c1d0f7/scratch/holdings_sheet.xlsx';
+  if (fsSync.existsSync(xlsxSamplePath)) {
+    const ab = fsSync.readFileSync(xlsxSamplePath);
+    const xOut = await parseHoldingsXlsxBuffer(ab);
+    assert.ok(xOut && typeof xOut.csvText === 'string' && xOut.csvText.includes('Account Owner'), 'Reads real Google Sheet .xlsx sharedStrings & worksheet headers');
+  }
+
+  // Reverse Glide Path steps equity UP once SS activates
+  p.portfolio.targetEquityPct = 55;
+  p.portfolio.targetBondPct = 40;
+  p.portfolio.targetCashPct = 5;
+  p.portfolio.useBondTent = false;
+  p.portfolio.reverseGlideOnFloor = true;
+  p.portfolio.reverseGlideFloorPct = 50;
+  p.portfolio.reverseGlideEquityPct = 78;
+  const mixPreSs = getPortfolioMixForAge(p, 64, { guaranteedFloorPct: 30 });
+  const mixPostSs = getPortfolioMixForAge(p, 72, { guaranteedFloorPct: 75 });
+  assert.ok(mixPostSs.reverseGlideActive && mixPostSs.equity > mixPreSs.equity + 0.15, 'Reverse Glide Path shifts equity higher post-SS when floor met');
+
+  // Property Tax separate inflation (e.g. CA Prop-13 2% vs 3.5% CPI)
+  const pProp = createDemoPlan();
+  pProp.expenses.inflationRate = 0.035;
+  pProp.expenses.propertyTaxInflation = null;
+  const baseProp = runProjection(pProp);
+  pProp.expenses.propertyTaxInflation = 0.015;
+  const cappedProp = runProjection(pProp);
+  assert.ok(cappedProp.summary.endingPortfolioReal > baseProp.summary.endingPortfolioReal, 'Lower property-tax inflation preserves ending portfolio');
+
+  // Early-retirement 35-Yr AIME / Bend-Point Estimator
+  const pia35 = estimateEarlyRetirementPia({ avgIndexedSalaryAnnual: 150000, workingYears: 35 });
+  const pia22 = estimateEarlyRetirementPia({ avgIndexedSalaryAnnual: 150000, workingYears: 22 });
+  assert.ok(pia22.zeroYears === 13 && pia22.fraMonthlyPia < pia35.fraMonthlyPia, '35-year AIME formula penalizes zero-earning years cleanly');
+
+  // Interactive Widow Death Age + Deceased Selector
+  const wPrimary68 = analyzeWidowPenalty(p, { deathAge: 68, deceased: 'primary' });
+  assert.equal(wPrimary68.deceased, 'primary');
+  assert.equal(wPrimary68.deathAge, 68);
+
+  // Preserve Pre-Tax Floor + Rate-Runway-Recipient Large-IRA Over-Conversion Check
+  const { compareRothPolicies } = await import('../src/engine/optimizers.js');
+  const pFloor = createDemoPlan();
+  pFloor.accounts.preTax = 450000;
+  pFloor.accounts.preTaxSpouse = 0;
+  pFloor.strategy.rothPolicy = 'fill24_full';
+  pFloor.strategy.targetPreTaxAt75 = 200000;
+  pFloor.strategy.preservePreTaxFloor = true;
+  const withFloor = runProjection(pFloor);
+  pFloor.strategy.preservePreTaxFloor = false;
+  const noFloor = runProjection(pFloor);
+  assert.ok(
+    withFloor.summary.preTaxAt75Real > 150000 && noFloor.summary.preTaxAt75Real === 0 && withFloor.summary.totalRothConvertedReal < noFloor.summary.totalRothConvertedReal,
+    'preservePreTaxFloor stops conversions before zeroing Pre-Tax at Age 75'
+  );
+
+  const pLarge = createDemoPlan();
+  pLarge.household.primary = { ...pLarge.household.primary, dob: '1960-06-01', retireAge: 66, longevityAge: 92, salary: 0, ssFraMonthly: 3500, ssClaimAge: 67 };
+  pLarge.household.spouse = { ...pLarge.household.spouse, dob: '1960-06-01', retireAge: 66, longevityAge: 92, salary: 0, ssFraMonthly: 2500, ssClaimAge: 67 };
+  pLarge.accounts = { preTax: 3000000, preTaxSpouse: 0, roth: 0, rothSpouse: 0, brokerage: 500000, cash: 0, hsa: 0, brokerageBasisPct: 70, rothBasisPct: 40, customBuckets: [] };
+  pLarge.realEstate.primary.marketValue = 0; pLarge.realEstate.primary.mortgageBalance = 0; pLarge.realEstate.rentals = [];
+  pLarge.otherIncome = []; pLarge.pensions = [];
+  pLarge.expenses.buckets = [{ id: 'base', name: 'Spending', annual: 132000, essential: true, inflationCat: 'general' }];
+  pLarge.strategy.rothStartAge = 66; pLarge.strategy.rothEndAge = 74;
+  pLarge.strategy.rothPolicy = 'fill24_full';
+  const largeCmp = compareRothPolicies(pLarge);
+  assert.ok(largeCmp.diagnostics.isLargeIra, 'Detects large IRA runway');
+  assert.ok(largeCmp.diagnostics.overConversionWarn, 'Flags fill24_full over-conversion vs measured plan');
+}
+
+console.log('ALL MERIDIAN ENGINE VERIFICATION TESTS PASSED (25/25 suites)');

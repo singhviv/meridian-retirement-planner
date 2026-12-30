@@ -60,6 +60,47 @@ function writeJsonStorage(key, value) {
   }
 }
 
+export function hasWizardUrlTrigger() {
+  try {
+    const qs = new URLSearchParams(window.location.search);
+    const wq = (qs.get('wizard') || '').toLowerCase();
+    const oq = (qs.get('onboarding') || '').toLowerCase();
+    const mq = (qs.get('mode') || '').toLowerCase();
+    const rq = (qs.get('reset') || '').toLowerCase();
+    const hash = (window.location.hash || '').toLowerCase();
+    return (
+      ['1', 'true', 'yes'].includes(wq) ||
+      ['1', 'true', 'yes'].includes(oq) ||
+      mq === 'wizard' ||
+      rq === 'wizard' ||
+      ['#wizard', '#/wizard', '#onboarding', '#/onboarding'].includes(hash)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function clearWizardUrlTrigger() {
+  try {
+    if (typeof window === 'undefined' || !window.history?.replaceState) return;
+    const url = new URL(window.location.href);
+    let changed = false;
+    for (const k of ['wizard', 'onboarding', 'mode', 'reset']) {
+      if (url.searchParams.has(k)) {
+        url.searchParams.delete(k);
+        changed = true;
+      }
+    }
+    if (['#wizard', '#/wizard', '#onboarding', '#/onboarding'].includes((url.hash || '').toLowerCase())) {
+      url.hash = '';
+      changed = true;
+    }
+    if (changed) {
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  } catch {}
+}
+
 export class MeridianStore {
   constructor() {
     this.user = null;
@@ -76,7 +117,30 @@ export class MeridianStore {
     } catch {
       this.calcHelp = false;
     }
-    this.activeView = 'overview';
+    const forceWizard = hasWizardUrlTrigger();
+    let stage = 0;
+    try {
+      if (forceWizard) {
+        localStorage.removeItem('meridian_v2_onboarded_v1');
+        localStorage.removeItem('meridian_v2_unlock_stage_v1');
+      } else {
+        const storedStage = parseInt(localStorage.getItem('meridian_v2_unlock_stage_v1') || '0', 10);
+        const oldDone = localStorage.getItem('meridian_v2_onboarded_v1') === '1';
+        if (Number.isFinite(storedStage) && storedStage > 0) {
+          stage = Math.max(0, Math.min(4, storedStage));
+        } else if (oldDone) {
+          stage = 1;
+        }
+      }
+    } catch {
+      stage = 0;
+    }
+    this.unlockStage = stage; // 0=wizard, 1=Overview+MyPlan, 2=+Optimize, 3=+Explore&Stress, 4=+ActionCenter(All)
+    this.onboardingCompleted = stage >= 1;
+    this.onboardingStep = 0;
+    this.justUnlockedOverview = false;
+    this.justUnlockedStage = null;
+    this.activeView = this.onboardingCompleted ? 'overview' : 'onboarding';
     this.activePlanTab = 'household';
     this.activeOptimizeTab = 'roth';
     this.activeExploreTab = 'cashflow';
@@ -94,8 +158,13 @@ export class MeridianStore {
       this.uxMode = 'streamlined';
       this.detailLevel = 'simple';
     }
+    if (this.uxMode === 'classic' && this.onboardingCompleted && this.unlockStage < 4) {
+      this.unlockStage = 4;
+    }
     if (typeof document !== 'undefined' && document.body) {
       document.body.dataset.ux = this.uxMode;
+      document.body.dataset.onboarded = this.onboardingCompleted ? 'true' : 'false';
+      document.body.dataset.unlockStage = String(this.unlockStage);
     }
     this.saveState = 'synced'; // 'synced' | 'unsaved' | 'saving' | 'recovered' | 'error'
     this.saveError = null;
@@ -442,7 +511,7 @@ export class MeridianStore {
     const saved = readJsonStorage(key, null);
     if (!saved) return;
     const validViews = new Set([
-      'overview', 'plan', 'optimize', 'explore', 'action_center',
+      'onboarding', 'overview', 'plan', 'optimize', 'explore', 'action_center',
       'cashflow', 'assumptions', 'roth', 'withdrawals',
       'medicare', 'insights', 'action', 'alerts', 'scenarios', 'stress', 'demos', 'accounts',
     ]);
@@ -453,7 +522,9 @@ export class MeridianStore {
     if (saved.activePlanTab && validTabs.has(saved.activePlanTab)) {
       this.activePlanTab = saved.activePlanTab;
     }
-    if (saved.activeView && validViews.has(saved.activeView)) {
+    if (!this.onboardingCompleted) {
+      this.activeView = 'onboarding';
+    } else if (saved.activeView && validViews.has(saved.activeView)) {
       if (saved.activeView !== 'accounts' || this.isOwner) {
         this._applyRouteForUxMode(saved.activeView);
       }
@@ -487,6 +558,7 @@ export class MeridianStore {
       this.scenarios = [{ id: 'demo_local', name: 'Sample Plan (Alex & Maya)', isDemo: true, schemaVersion: CURRENT_SCHEMA_VERSION, plan: createDemoPlan(), createdAt: now, updatedAt: now }];
       this.activePlanId = 'demo_local';
     }
+    this.activeView = this.onboardingCompleted ? (this.activeView === 'onboarding' ? 'overview' : this.activeView) : 'onboarding';
     this.saveState = 'saved';
     this.emit();
   }
@@ -811,8 +883,13 @@ export class MeridianStore {
     try {
       localStorage.setItem('meridian_ux_mode_v1', next);
     } catch {}
+    if (next === 'classic' && this.onboardingCompleted && this.unlockStage < 4) {
+      this.unlockStage = 4;
+      try { localStorage.setItem('meridian_v2_unlock_stage_v1', '4'); } catch {}
+    }
     if (typeof document !== 'undefined' && document.body) {
       document.body.dataset.ux = next;
+      document.body.dataset.unlockStage = String(this.unlockStage);
     }
     this._applyRouteForUxMode(this.activeView);
     if (next === 'classic') this.whatIfDraftPlan = null;
@@ -829,11 +906,113 @@ export class MeridianStore {
     this.emit();
   }
 
+  _minStageForView(view) {
+    if (['optimize', 'roth', 'withdrawals', 'medicare', 'insights'].includes(view)) return 2;
+    if (['explore', 'cashflow', 'stress', 'scenarios'].includes(view)) return 3;
+    if (['action_center', 'action', 'alerts', 'demos'].includes(view)) return 4;
+    return 1;
+  }
+
   setActiveView(view) {
     if (view === 'accounts' && !this.isOwner) return;
     if (this._pendingPlanIds.size > 0) this.flushPendingSaves();
+    if (view === 'onboarding') {
+      this.activeView = 'onboarding';
+      this.emit();
+      return;
+    }
+    const reqStage = this._minStageForView(view);
+    if (!this.onboardingCompleted || this.unlockStage < reqStage) {
+      this.advanceUnlockStage(reqStage, { goToView: view, showUnlockBanner: reqStage === 1 });
+      return;
+    }
     this._applyRouteForUxMode(view);
     this._saveNavState();
+    this.emit();
+  }
+
+  setOnboardingStep(step) {
+    const next = Math.max(0, Math.min(4, Math.round(Number(step) || 0)));
+    this.onboardingStep = next;
+    this.emit();
+  }
+
+  completeOnboarding({ goToView = 'overview', showUnlockBanner = true, stage = 1 } = {}) {
+    clearWizardUrlTrigger();
+    const nextStage = Math.max(this.unlockStage || 0, Math.min(4, stage));
+    const wasOnboarded = this.onboardingCompleted;
+    this.unlockStage = nextStage;
+    this.onboardingCompleted = true;
+    this.justUnlockedOverview = Boolean(showUnlockBanner);
+    this.justUnlockedStage = nextStage;
+    this.demoBannerDismissed = true;
+    this._justPoppedNav = !wasOnboarded;
+    try {
+      localStorage.setItem('meridian_v2_onboarded_v1', '1');
+      localStorage.setItem('meridian_v2_unlock_stage_v1', String(nextStage));
+    } catch {}
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.onboarded = 'true';
+      document.body.dataset.unlockStage = String(nextStage);
+    }
+    this._applyRouteForUxMode(goToView || 'overview');
+    this._saveNavState();
+    this.emit();
+  }
+
+  advanceUnlockStage(targetStage, { goToView = null, showUnlockBanner = false } = {}) {
+    clearWizardUrlTrigger();
+    const nextStage = Math.max(1, Math.min(4, Math.max(this.unlockStage || 0, Number(targetStage) || 1)));
+    const expanded = nextStage > (this.unlockStage || 0);
+    this.unlockStage = nextStage;
+    this.onboardingCompleted = true;
+    this.demoBannerDismissed = true;
+    if (showUnlockBanner || nextStage === 1) {
+      this.justUnlockedOverview = true;
+    }
+    if (expanded) {
+      this._justPoppedNav = true;
+      this.justUnlockedStage = nextStage;
+    }
+    try {
+      localStorage.setItem('meridian_v2_onboarded_v1', '1');
+      localStorage.setItem('meridian_v2_unlock_stage_v1', String(nextStage));
+    } catch {}
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.onboarded = 'true';
+      document.body.dataset.unlockStage = String(nextStage);
+    }
+    const defaultView =
+      nextStage === 2 ? 'optimize' : nextStage === 3 ? 'explore' : nextStage === 4 ? 'action_center' : 'overview';
+    this._applyRouteForUxMode(goToView || defaultView);
+    this._saveNavState();
+    this.emit();
+  }
+
+  async restartOnboarding({ startBlank = false, step = 0 } = {}) {
+    if (startBlank && this.canEdit) {
+      await this.resetActiveToBlank();
+    }
+    this.unlockStage = 0;
+    this.onboardingCompleted = false;
+    this.justUnlockedOverview = false;
+    this.justUnlockedStage = null;
+    this.onboardingStep = Math.max(0, Math.min(4, step));
+    this.activeView = 'onboarding';
+    try {
+      localStorage.removeItem('meridian_v2_onboarded_v1');
+      localStorage.removeItem('meridian_v2_unlock_stage_v1');
+    } catch {}
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.onboarded = 'false';
+      document.body.dataset.unlockStage = '0';
+    }
+    this.emit();
+  }
+
+  dismissUnlockBanner() {
+    this.justUnlockedOverview = false;
+    this.justUnlockedStage = null;
     this.emit();
   }
 

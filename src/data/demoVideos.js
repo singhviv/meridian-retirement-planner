@@ -473,6 +473,7 @@ export const ALL_DEMOS = [...PAGE_DEMO_LIST, ...GOAL_DEMO_LIST];
 const BY_KEY = Object.fromEntries(ALL_DEMOS.map((d) => [d.key, d]));
 
 export const DEMO_VIDEOS = {
+  onboarding: BY_KEY.plan,
   overview: BY_KEY.overview,
   plan: BY_KEY.plan,
   plan_setup: BY_KEY.plan,
@@ -501,6 +502,7 @@ export function getDemoVideoByKey(key) {
 }
 
 export function getDemoVideoForView(view, planTab = 'household') {
+  if (view === 'onboarding') return BY_KEY.plan;
   if (view === 'plan' && planTab === 'assumptions') return BY_KEY.assumptions;
   if (view === 'plan') return BY_KEY.plan;
   return DEMO_VIDEOS[view] || BY_KEY.overview;

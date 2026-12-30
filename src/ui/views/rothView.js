@@ -43,6 +43,7 @@ export function renderRothView(root, store) {
                       <strong>${esc(p.name)}</strong>
                       ${isRec ? ' <span class="badge badge-green">Recommended</span>' : ''}
                       ${isSelected ? ' <span class="badge badge-blue">Active</span>' : ''}
+                      ${p.overConverts ? ' <span class="badge badge-amber" title="Converting higher brackets reduces net family wealth vs. the recommended path">Over-Converts</span>' : ''}
                     </td>
                     <td class="num">${esc(fmtCompact(p.totalConvertedReal))}</td>
                     <td class="num">${esc(fmtCompact(p.lifetimeTaxesReal))}</td>
@@ -67,6 +68,52 @@ export function renderRothView(root, store) {
         Withdraw Roth contributions (currently <strong>${Number(plan.accounts.rothBasisPct) || 40}%</strong> of Roth balance) + 5-year-seasoned conversions tax- &amp; penalty-free while converting Traditional IRA dollars to refill the pipeline (pay ordinary tax outside the IRA via Brokerage/Cash).
         <span class="muted-sm">Watch-outs: (1) Roll any <strong>Roth 401(k)</strong> into an established Roth IRA before drawing (Roth 401(k) pulls are pro-rated with earnings); (2) For <strong>Rule of 55</strong>, roll prior 401(k)s into your separating employer’s 401(k) first and confirm it won’t force an IRA lump sum.</span>
       </div>`;
+
+  const diag = cmp.diagnostics || {};
+  const threeRHtml = `
+    <div class="card" data-help="card-roth-3r">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Should You Convert? Rate · Runway · Recipient Checkup <span class="hh-q">?</span></h2>
+          <p class="card-subtitle">Converting everything to $0 often loses to a measured bracket plan + QCDs. Check these 3 rules first.</p>
+        </div>
+        ${
+          diag.isLargeIra
+            ? `<span class="badge badge-blue">Large Pre-Tax IRA (${esc(fmtCompact(diag.preTaxNow))})</span>`
+            : `<span class="badge badge-green">Conversion Runway: ${diag.runwayYears} yrs</span>`
+        }
+      </div>
+      ${
+        diag.overConversionWarn
+          ? `<div class="callout callout-amber" id="roth-overconv-warn" style="margin-bottom:12px">
+              <strong>⚠ Over-Conversion Alert:</strong> <em>${esc(diag.activePolicyName)}</em> leaves heirs <strong>${esc(fmtCompact(Math.max(0, diag.overConvLossVsRecReal)))} behind</strong> <em>${esc(diag.bestPolicyName)}</em> due to higher upfront brackets &amp; Medicare surcharges. Measured bracket-filling beats forcing the balance to $0.
+            </div>`
+          : ''
+      }
+      <div class="roth-fund-kpis">
+        <div class="roth-fund-kpi">
+          <span class="roth-fund-kpi-lbl">1. Rate (Now vs. RMDs)</span>
+          <strong>${diag.avgConvFedPct}% → ${diag.avgRmdFedPct}%</strong>
+          <small>${diag.avgRmdFedPct > diag.avgConvFedPct ? 'Future RMD rate is higher — bracket-fill wins' : 'Rates are close — avoid jumping into 24%+'}</small>
+        </div>
+        <div class="roth-fund-kpi">
+          <span class="roth-fund-kpi-lbl">2. Runway (Before RMD Age ${diag.rmdAge})</span>
+          <strong>${diag.runwayYears} yrs left</strong>
+          <small>${diag.isLargeIra ? 'Large IRA grows faster than low brackets — aim for smoothing + QCDs' : 'Annual repeatable bracket conversions compound smoothly'}</small>
+        </div>
+        <div class="roth-fund-kpi">
+          <span class="roth-fund-kpi-lbl">3. Recipient (10-Yr Inherited IRA)</span>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
+            <select id="roth-heir-rate" class="input-inline" aria-label="Heir marginal tax rate">
+              ${[0.12, 0.22, 0.24, 0.32, 0.35, 0.37]
+                .map((r) => `<option value="${r}" ${Math.abs((plan.household.heirMarginalRate || 0.32) - r) < 0.005 ? 'selected' : ''}>Heirs @ ${Math.round(r * 100)}%</option>`)
+                .join('')}
+            </select>
+          </div>
+          <small>Inherited IRA ≈ <strong>${diag.heirCentsOnDollar}¢</strong>/$ vs. <strong>100¢</strong> Roth</small>
+        </div>
+      </div>
+    </div>`;
 
   const cashStrategiesHtml = `
       <h3 class="roth-sub-title">6 Strategies to Source Conversion Tax Cash While Minimizing Overall Taxes</h3>
@@ -172,6 +219,8 @@ export function renderRothView(root, store) {
       </div>
     </div>
 
+    ${threeRHtml}
+
     ${
       isStreamlined
         ? `
@@ -205,30 +254,57 @@ export function renderRothView(root, store) {
       <div class="card" data-help="card-roth-funding">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Conversion Tax Funding: Brokerage vs. IRA Withholding <span class="hh-q">?</span></h2>
-            <p class="card-subtitle">Paying conversion tax from taxable Brokerage keeps 100% of converted dollars compounding inside Roth.</p>
+            <h2 class="card-title">Conversion Tax Funding &amp; Age-75 401(k) Target <span class="hh-q">?</span></h2>
+            <p class="card-subtitle">Compare <strong>Brokerage/Cash funding</strong> (maximizes Roth compounding) vs. <strong>Pre-Tax 401(k)/IRA withholding</strong> (avoids idle cash drag &amp; slashes Age-75 RMD/Widow exposure).</p>
           </div>
         </div>
-        <div class="callout callout-green">
-          Paying conversion taxes from <strong>Taxable Brokerage</strong> adds
-          <strong>+${esc(fmtCompact(Math.max(0, cmp.fundingComparison.brokerageAdvantageReal)))}</strong>
-          in heir after-tax legacy vs. withholding taxes from the IRA on <em>${esc(cmp.fundingComparison.policyName)}</em>.
+        ${(() => {
+          const target75 = Math.max(0, Number(plan.strategy.targetPreTaxAt75 ?? 200000));
+          const activeRowsAll = activePolObj?.rows || [];
+          const row75 = activeRowsAll.find((r) => r.age >= 75) || activeRowsAll[activeRowsAll.length - 1];
+          const proj75Real = row75 ? Math.round((Number(row75.preTax) || 0) / Math.max(0.1, Number(row75.inflFactor) || 1)) : 0;
+          const pctFill = target75 > 0 ? Math.min(100, Math.round((proj75Real / Math.max(target75, proj75Real, 1)) * 100)) : 100;
+          const overTarget = proj75Real > target75;
+          const rmdEst = Math.round(proj75Real / 24.6);
+          return `
+        <div class="callout ${plan.strategy.rothTaxSource === 'ira' ? 'callout-blue' : 'callout-green'}">
+          ${
+            plan.strategy.rothTaxSource === 'ira'
+              ? `<strong>Pre-Tax 401(k)/IRA Funding Active:</strong> Conversion taxes are withheld directly from Pre-Tax without sitting in low-yield cash—shrinking RMDs and Widow's Single-filer exposure (10% penalty applies only before age 59½).`
+              : `<strong>Brokerage / Cash Funding Active:</strong> Keeps 100% of converted dollars compounding in Roth (<strong>+${esc(fmtCompact(Math.max(0, cmp.fundingComparison.brokerageAdvantageReal)))}</strong> heir legacy vs. IRA withholding on <em>${esc(cmp.fundingComparison.policyName)}</em>).`
+          }
         </div>
-        <div class="form-grid-2">
+        <div class="form-grid-3">
           <div class="field">
             <label for="roth-tax-source">Tax Payment Source</label>
             <select id="roth-tax-source">
-              <option value="brokerage" ${plan.strategy.rothTaxSource === 'brokerage' ? 'selected' : ''}>Pay from Taxable Brokerage / Cash (Recommended)</option>
-              <option value="ira" ${plan.strategy.rothTaxSource === 'ira' ? 'selected' : ''}>Withhold from Converted IRA</option>
+              <option value="brokerage" ${plan.strategy.rothTaxSource === 'brokerage' ? 'selected' : ''}>Pay from Taxable Brokerage / Cash</option>
+              <option value="ira" ${plan.strategy.rothTaxSource === 'ira' ? 'selected' : ''}>Withhold from Converted 401(k)/IRA (RMD-Shrink)</option>
             </select>
+          </div>
+          <div class="field">
+            <label for="roth-target-75">Target 401(k) @ Age 75 ($)</label>
+            <input id="roth-target-75" type="number" step="25000" min="0" value="${target75}" />
           </div>
           <div class="field">
             <label for="roth-irmaa-buf">${isStreamlined ? 'Medicare Surcharge Cushion ($)' : 'IRMAA Cliff Safety Buffer ($)'} ${termInfoBtn('term-irmaa-buffer', 'Explain IRMAA safety buffer')}</label>
             <input id="roth-irmaa-buf" type="number" step="500" min="0" max="25000" value="${plan.strategy.irmaaBuffer}" />
-            <span class="field-hint">Cushion below Tier 1/2 Medicare surcharge cliff for year-end dividends.</span>
           </div>
         </div>
+        <div class="v2-target-meter">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px">
+            <span><strong>3-Pronged 401(k) Attack @ Age 75:</strong> Projected <strong>${esc(fmtCompact(proj75Real))}</strong> (~${esc(fmtMoney(rmdEst))}/yr RMD)</span>
+            <span class="badge ${overTarget ? 'badge-amber' : 'badge-green'}">${overTarget ? `+${esc(fmtCompact(proj75Real - target75))} above ${esc(fmtCompact(target75))} goal` : `Meets ≤${esc(fmtCompact(target75))} target ✓`}</span>
+          </div>
+          <div class="v2-meter-bar"><div class="v2-meter-fill ${overTarget ? 'over' : ''}" style="width:${pctFill}%"></div></div>
+          <div class="muted-sm">Combines (1) Pre-75 Living Draws + (2) Bonds/REITs in 401(k) + (3) Roth Conversions${plan.strategy.rothTaxSource === 'ira' ? ' & Pre-Tax Tax Withholding' : ''}.</div>
+        </div>`;
+        })()}
         <label class="check-row" style="margin-top:10px">
+          <input type="checkbox" id="roth-keep-floor" ${plan.strategy.preservePreTaxFloor ? 'checked' : ''} />
+          <span><strong>Never Convert to $0 (Reserve Target Floor):</strong> Stop conversions once Pre-Tax drops to your Target 401(k) floor so RMDs soak up <strong>0% Standard &amp; Senior Deductions</strong>, QCDs &amp; future medical/LTC deductions.</span>
+        </label>
+        <label class="check-row" style="margin-top:8px">
           <input type="checkbox" id="roth-aca-guard" ${plan.strategy.acaCliffGuard ? 'checked' : ''} />
           <span><strong>${isStreamlined ? 'Protect Pre-65 Health Subsidies (ACA 400% FPL)' : 'ACA 400% FPL Cliff Guard (Pre-65)'} ${termInfoBtn('term-aca-cliff', 'Explain 400% FPL ACA Cliff')}:</strong> Cap voluntary Roth conversions below 400% FPL (exact annual limits appear in <strong>ACA Room (&lt;65)</strong> below; does not restrict baseline income or spending draws).</span>
         </label>
@@ -244,9 +320,9 @@ export function renderRothView(root, store) {
         <div class="form-grid-3">
           <div class="field"><label>Start Age</label><input id="roth-start" type="number" min="45" max="80" value="${plan.strategy.rothStartAge}" /></div>
           <div class="field"><label>End Age</label><input id="roth-end" type="number" min="50" max="85" value="${plan.strategy.rothEndAge}" /></div>
-          <div class="field"><label>Annual QCD @ 70½+ ($) ${termInfoBtn('term-qcd', 'Explain Qualified Charitable Distributions')}</label><input id="roth-qcd" type="number" min="0" max="111000" step="1000" value="${plan.strategy.qcdAnnual}" /></div>
+          <div class="field"><label>Annual QCD @ 70½+ ($) ${termInfoBtn('term-qcd', 'Explain Qualified Charitable Distributions')}</label><input id="roth-qcd" type="number" min="0" max="${plan.household.includeSpouse ? 222000 : 111000}" step="1000" value="${plan.strategy.qcdAnnual}" /></div>
         </div>
-        <p class="muted-sm" style="margin-top:10px">Qualified Charitable Distributions (QCDs) transfer directly from Pre-Tax IRAs to 501(c)(3) charities starting at age 70½, satisfying RMDs with zero AGI or Medicare surcharge impact.</p>
+        <p class="muted-sm" style="margin-top:10px">Qualified Charitable Distributions (QCDs, up to <strong>$${plan.household.includeSpouse ? '222,000/couple' : '111,000/yr'}</strong> in 2026) transfer directly from Pre-Tax IRAs to 501(c)(3) charities starting at age 70½, satisfying RMDs with zero AGI or Medicare surcharge impact.</p>
       </div>
     </div>
 
@@ -389,6 +465,15 @@ export function renderRothView(root, store) {
   });
   root.querySelector('#roth-irmaa-buf')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.strategy.irmaaBuffer = parseFloat(e.target.value) || 0; });
+  });
+  root.querySelector('#roth-target-75')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.targetPreTaxAt75 = Math.max(0, parseFloat(e.target.value) || 0); });
+  });
+  root.querySelector('#roth-heir-rate')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.household.heirMarginalRate = parseFloat(e.target.value) || 0.32; });
+  });
+  root.querySelector('#roth-keep-floor')?.addEventListener('change', (e) => {
+    store.mutateActivePlan((p) => { p.strategy.preservePreTaxFloor = e.target.checked; });
   });
   root.querySelector('#roth-aca-guard')?.addEventListener('change', (e) => {
     store.mutateActivePlan((p) => { p.strategy.acaCliffGuard = e.target.checked; });

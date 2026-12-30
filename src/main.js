@@ -11,7 +11,7 @@ import {
   subscribeAuth,
   createExecutionBlueprintGoogleDoc,
 } from './firebase.js';
-import { MeridianStore } from './ui/state.js';
+import { MeridianStore, hasWizardUrlTrigger } from './ui/state.js';
 import { initHoverHelp } from './ui/hoverHelp.js';
 import { initCalcHelp } from './ui/calcHelp.js';
 import { initChoiceAdvisorGlobalListeners, hideChoiceAdvisor, isChoiceAdvisorEnabled, setChoiceAdvisorEnabled } from './ui/choiceAdvisor.js';
@@ -46,6 +46,7 @@ import {
   renderExplorePillarView,
   renderActionCenterPillarView,
 } from './ui/views/pillarViews.js';
+import { renderOnboardingView } from './ui/views/onboardingView.js';
 import { openQuickSetupWizard } from './ui/quickWizard.js';
 
 const { redirected, standaloneUrl } = normalizeLocalhostOrReturnUrl();
@@ -250,21 +251,53 @@ function bootstrap() {
     doSignOut();
   });
 
-  // Demo banner & Quick Setup Wizard buttons
-  const launchWizard = ({ startBlank = false } = {}) => openQuickSetupWizard(store, { startBlank });
+  // Demo banner & Guided Onboarding Wizard buttons
+  const launchWizard = ({ startBlank = false } = {}) => {
+    if (store.uxMode === 'streamlined') {
+      store.restartOnboarding({ startBlank: Boolean(startBlank), step: 0 });
+    } else {
+      openQuickSetupWizard(store, { startBlank });
+    }
+  };
   window.addEventListener('meridian:open-wizard', (e) => launchWizard(e?.detail || {}));
+
+  document.getElementById('sidebar-skip-onboarding')?.addEventListener('click', () => {
+    store.completeOnboarding({ goToView: 'overview', showUnlockBanner: true, stage: 1 });
+  });
+  document.getElementById('sidebar-unlock-all')?.addEventListener('click', () => {
+    const dest = store.activeView === 'onboarding' ? 'overview' : store.activeView;
+    store.advanceUnlockStage(4, { goToView: dest, showUnlockBanner: dest === 'overview' });
+  });
+  document.getElementById('sidebar-replay-wizard')?.addEventListener('click', () => {
+    store.restartOnboarding({ startBlank: false, step: 0 });
+  });
+  const checkUrlWizardTrigger = () => {
+    if (hasWizardUrlTrigger()) {
+      store.restartOnboarding({ startBlank: false, step: 0 });
+    }
+  };
+  window.addEventListener('hashchange', checkUrlWizardTrigger);
+  window.addEventListener('popstate', checkUrlWizardTrigger);
+  document.getElementById('sidebar-ob-steps')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ob-side-step]');
+    if (!btn) return;
+    store.setActiveView('onboarding');
+    store.setOnboardingStep(parseInt(btn.getAttribute('data-ob-side-step'), 10));
+  });
 
   document.getElementById('btn-enter-my-numbers')?.addEventListener('click', () => {
     store.demoBannerDismissed = true;
-    if (store.uxMode === 'streamlined') launchWizard({ startBlank: false });
-    else store.setActiveView('plan');
+    launchWizard({ startBlank: false });
   });
   document.getElementById('btn-start-blank')?.addEventListener('click', async () => {
     if (!store.canEdit) return;
     if (window.confirm('Replace the sample household with a clean blank starter plan?')) {
-      await store.resetActiveToBlank();
-      if (store.uxMode === 'streamlined') launchWizard({ startBlank: true });
-      else store.setActiveView('plan');
+      if (store.uxMode === 'streamlined') {
+        await store.restartOnboarding({ startBlank: true, step: 0 });
+      } else {
+        await store.resetActiveToBlank();
+        store.setActiveView('plan');
+      }
     }
   });
   document.getElementById('btn-dismiss-demo')?.addEventListener('click', () => {
@@ -1042,6 +1075,33 @@ function renderApp(store) {
   }
 
   document.body.dataset.ux = store.uxMode || 'streamlined';
+  document.body.dataset.onboarded = store.onboardingCompleted ? 'true' : 'false';
+  document.body.dataset.unlockStage = String(store.unlockStage ?? 0);
+  if (store._justPoppedNav) {
+    store._justPoppedNav = false;
+    const navEl = document.getElementById('sidebar-nav');
+    const mobBar = document.getElementById('mobile-tabbar');
+    navEl?.classList.add('nav-just-unlocked');
+    mobBar?.classList.add('nav-just-unlocked');
+    setTimeout(() => {
+      navEl?.classList.remove('nav-just-unlocked');
+      mobBar?.classList.remove('nav-just-unlocked');
+    }, 1500);
+  }
+  const sideObSteps = document.getElementById('sidebar-ob-steps');
+  if (sideObSteps && !store.onboardingCompleted) {
+    const labels = ['Household & Timeline', 'Savings Today', 'Income, Pensions & SS', 'Spending & Home', 'Phases & Unlock'];
+    const cur = Math.max(0, Math.min(4, Number(store.onboardingStep) || 0));
+    sideObSteps.innerHTML = labels
+      .map(
+        (lbl, i) => `
+      <button type="button" class="sidebar-ob-step ${i === cur ? 'active' : i < cur ? 'done' : ''}" data-ob-side-step="${i}">
+        <span>${i < cur ? '✓' : i + 1}</span>
+        <span>${esc(lbl)}</span>
+      </button>`
+      )
+      .join('');
+  }
   const isClassic = store.uxMode === 'classic';
   const sideUxBtn = document.getElementById('sidebar-toggle-ux');
   if (sideUxBtn) sideUxBtn.textContent = isClassic ? '✨ Streamlined UI' : '↺ Classic 13-Tab UI';
@@ -1190,7 +1250,8 @@ function renderApp(store) {
 
   // Render active view
   const root = document.getElementById('view-root');
-  if (store.activeView === 'overview') renderOverviewView(root, store);
+  if (store.activeView === 'onboarding') renderOnboardingView(root, store);
+  else if (store.activeView === 'overview') renderOverviewView(root, store);
   else if (store.activeView === 'plan') renderPlanView(root, store);
   else if (store.activeView === 'optimize') renderOptimizePillarView(root, store);
   else if (store.activeView === 'explore') renderExplorePillarView(root, store);

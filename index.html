@@ -97,28 +97,39 @@
       </div>
 
       <nav class="sidebar-nav" id="sidebar-nav">
-        <div class="nav-group nav-group-streamlined">
+        <div class="nav-group nav-group-onboarding" id="sidebar-ob-group">
+          <div class="nav-group-label">GUIDED SETUP</div>
+          <button class="nav-item active" data-view="onboarding" id="nav-onboarding" type="button">
+            <span class="nav-icon">🧭</span><span>Plan Setup Wizard</span>
+          </button>
+          <div id="sidebar-ob-steps" class="sidebar-ob-steps"></div>
+          <button type="button" class="btn btn-xs btn-ghost" id="sidebar-skip-onboarding" style="width:100%;margin-top:8px;justify-content:flex-start">
+            Skip &amp; Unlock Tools →
+          </button>
+        </div>
+
+        <div class="nav-group nav-group-streamlined nav-post-onboard">
           <div class="nav-group-label">WORKSPACE</div>
-          <button class="nav-item active" data-view="overview" data-help="nav-overview" type="button">
+          <button class="nav-item active" data-view="overview" data-stage="1" data-help="nav-overview" type="button">
             <span class="nav-icon">◎</span><span>Overview</span><span class="hh-q" aria-hidden="true">?</span>
           </button>
-          <button class="nav-item" data-view="plan" data-help="nav-plan" type="button">
+          <button class="nav-item" data-view="plan" data-stage="1" data-help="nav-plan" type="button">
             <span class="nav-icon">✎</span><span>My Plan</span><span class="hh-q" aria-hidden="true">?</span>
           </button>
-          <button class="nav-item" data-view="optimize" data-help="nav-roth" type="button">
+          <button class="nav-item" data-view="optimize" data-stage="2" data-help="nav-roth" type="button">
             <span class="nav-icon">✦</span><span>Optimize</span><span class="hh-q" aria-hidden="true">?</span>
           </button>
-          <button class="nav-item" data-view="explore" data-help="nav-cashflow" type="button">
+          <button class="nav-item" data-view="explore" data-stage="3" data-help="nav-cashflow" type="button">
             <span class="nav-icon">⚡</span><span>Explore &amp; Stress</span><span class="hh-q" aria-hidden="true">?</span>
           </button>
-          <button class="nav-item" data-view="action_center" data-help="nav-action" type="button">
+          <button class="nav-item" data-view="action_center" data-stage="4" data-help="nav-action" type="button">
             <span class="nav-icon">☑</span><span>Action Center</span>
             <span class="nav-badge" id="nav-alerts-badge-streamlined">0</span>
             <span class="hh-q" aria-hidden="true">?</span>
           </button>
         </div>
 
-        <div class="nav-group nav-group-classic">
+        <div class="nav-group nav-group-classic nav-post-onboard">
           <div class="nav-group-label">PLAN &amp; FORECAST</div>
           <button class="nav-item active" data-view="overview" data-help="nav-overview" type="button">
             <span class="nav-icon">◎</span><span>Overview</span><span class="hh-q" aria-hidden="true">?</span>
@@ -179,7 +190,13 @@
           <button type="button" class="link-btn" id="sidebar-saveload">Save / Load</button>
           <button type="button" class="link-btn" id="sidebar-signout">Sign Out</button>
         </div>
-        <div class="sidebar-footer-links" style="margin-top:6px">
+        <div class="sidebar-footer-links nav-post-onboard nav-stage-lt4" style="margin-top:6px">
+          <button type="button" class="link-btn" id="sidebar-unlock-all" title="Reveal all remaining workspaces immediately">🔓 Unlock All Screens</button>
+        </div>
+        <div class="sidebar-footer-links nav-post-onboard" style="margin-top:6px">
+          <button type="button" class="link-btn" id="sidebar-replay-wizard" title="Re-open the 5-step Guided Onboarding Wizard (or use ?wizard=1 / #wizard)">↺ Replay Wizard (?wizard=1)</button>
+        </div>
+        <div class="sidebar-footer-links nav-post-onboard" style="margin-top:6px">
           <button type="button" class="link-btn" id="sidebar-toggle-ux" title="Switch between Streamlined 5-Pillar UX and Classic 13-Tab Layout">Switch to Classic UI</button>
         </div>
         <div class="sidebar-footer-links" style="margin-top:6px">
@@ -193,21 +210,20 @@
     <div class="main-column">
       <header class="topbar">
         <div class="topbar-left">
-          <select id="scenario-select" class="scenario-select" aria-label="Active scenario" data-help="topbar-scenario" data-no-calc></select>
-          
+          <select id="scenario-select" class="scenario-select nav-post-onboard" aria-label="Active scenario" data-help="topbar-scenario" data-no-calc></select>
           <span id="role-pill" class="badge badge-blue" hidden></span>
           <span id="demo-pill" class="badge badge-amber" hidden>Demo Household</span>
           <span id="save-status" class="save-pill" data-help="topbar-save" data-no-calc>Auto-saved</span>
         </div>
 
         <div class="topbar-right">
-          <button type="button" id="btn-cmd-search" class="cmd-search-btn ux-streamlined-only" title="Search anything, ask a question, or press ⌘K / /" data-no-calc>
+          <button type="button" id="btn-cmd-search" class="cmd-search-btn ux-streamlined-only nav-post-onboard" title="Search anything, ask a question, or press ⌘K / /" data-no-calc>
             <span aria-hidden="true">🔍</span>
             <span class="cmd-search-txt">Ask or jump…</span>
             <kbd class="cmd-kbd">⌘K</kbd>
           </button>
 
-          <div class="segmented" role="group" aria-label="Dollar display mode" data-help="topbar-dollars">
+          <div class="segmented nav-post-onboard" role="group" aria-label="Dollar display mode" data-help="topbar-dollars">
             <button type="button" class="seg-btn active" data-dollar="today">Today's $</button>
             <button type="button" class="seg-btn" data-dollar="future">Future $</button>
           </div>
@@ -224,8 +240,8 @@
             <span class="mobile-lbl">fx</span>
           </button>
 
-          <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary ux-classic-only" data-help="topbar-backup" data-no-calc>Save / Load</button>
-          <button type="button" id="btn-snapshot" class="btn btn-sm btn-secondary ux-classic-only" data-help="topbar-snapshot">Snapshot</button>
+          <button type="button" id="btn-saveload" class="btn btn-sm btn-secondary ux-classic-only nav-post-onboard" data-help="topbar-backup" data-no-calc>Save / Load</button>
+          <button type="button" id="btn-snapshot" class="btn btn-sm btn-secondary ux-classic-only nav-post-onboard" data-help="topbar-snapshot">Snapshot</button>
 
           <div class="topbar-menu-wrap ux-streamlined-only" id="help-menu-wrap">
             <button type="button" id="btn-help-menu" class="btn btn-sm btn-ghost" aria-expanded="false" data-no-calc title="Help modes, video guides &amp; UI layout switch">
@@ -237,23 +253,23 @@
               <button type="button" class="popover-item" id="menu-choice-advisor"><span>⚖️ What-If Trade-Off Tips</span><span class="popover-state" id="menu-ca-state">ON</span></button>
               <button type="button" class="popover-item" id="menu-watch-demo"><span>▶ Watch Current Page Demo</span></button>
               <div class="popover-sep"></div>
-              <button type="button" class="popover-item" id="menu-quick-wizard"><span>⚡ 3-Min Quick Setup Wizard</span></button>
+              <button type="button" class="popover-item" id="menu-quick-wizard"><span>⚡ Replay Guided Setup Wizard</span></button>
               <button type="button" class="popover-item" id="menu-toggle-ux"><span>↺ Revert to Classic 13-Tab UI</span></button>
             </div>
           </div>
 
-          <div class="topbar-menu-wrap ux-streamlined-only" id="export-menu-wrap">
+          <div class="topbar-menu-wrap ux-streamlined-only nav-post-onboard" id="export-menu-wrap">
             <button type="button" id="btn-export-menu" class="btn btn-sm btn-secondary" aria-expanded="false" data-no-calc title="Export PDF, Google Doc, Summary or Backup">
               <span class="desktop-lbl">Export ▾</span><span class="mobile-lbl">📤</span>
             </button>
             <div id="export-menu-popover" class="topbar-popover" hidden>
-              <button type="button" class="popover-item" id="menu-open-blueprint"><span>📋 Full Blueprint (PDF / Google Doc)</span></button>
+              <button type="button" class="popover-item" id="menu-open-blueprint" data-stage="4"><span>📋 Full Blueprint (PDF / Google Doc)</span></button>
               <button type="button" class="popover-item" id="menu-open-snapshot"><span>⎙ 1-Page Executive Summary</span></button>
               <button type="button" class="popover-item" id="menu-open-saveload"><span>↓ Save / Load JSON Backup</span></button>
             </div>
           </div>
 
-          <button type="button" id="btn-blueprint" class="btn btn-sm btn-primary" data-help="topbar-blueprint" title="Generate step-by-step Execution Blueprint (PDF / Google Doc)">
+          <button type="button" id="btn-blueprint" class="btn btn-sm btn-primary nav-post-onboard" data-stage="4" data-help="topbar-blueprint" title="Generate step-by-step Execution Blueprint (PDF / Google Doc)">
             <span class="ux-streamlined-only">Full Blueprint</span>
             <span class="ux-classic-only">Action Plan</span>
           </button>
@@ -284,12 +300,12 @@
         <button type="button" class="btn btn-xs btn-secondary" id="btn-turn-off-calc-help">Turn Off Calculation Help</button>
       </div>
 
-      <div id="demo-banner" class="demo-banner" hidden>
+      <div id="demo-banner" class="demo-banner nav-post-onboard" hidden>
         <div class="demo-banner-text">
-          <strong>Exploring Sample Household (Alex &amp; Maya):</strong> All projections, Roth conversions, and milestones are live with realistic numbers. Launch the 3-min Quick Setup Wizard or start fresh anytime.
+          <strong>Exploring Sample Household (Alex &amp; Maya):</strong> All projections, Roth conversions, and milestones are live with realistic numbers. Launch the Guided Setup Wizard (<code>?wizard=1</code>) or start fresh anytime.
         </div>
         <div class="demo-banner-actions">
-          <button type="button" class="btn btn-sm btn-primary" id="btn-enter-my-numbers">⚡ Quick Setup (3 Min)</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-enter-my-numbers">⚡ Replay Guided Setup</button>
           <button type="button" class="btn btn-sm btn-secondary" id="btn-start-blank">Start Blank</button>
           <button type="button" class="btn btn-sm btn-secondary" id="btn-demo-ios-install" hidden>📱 Install iPhone App</button>
           <button type="button" class="btn-close-banner" id="btn-dismiss-demo" aria-label="Dismiss banner">×</button>
@@ -302,14 +318,14 @@
     </div>
 
     <!-- Mobile iOS Bottom Tab Bar -->
-    <nav class="mobile-tabbar" aria-label="Mobile Navigation" id="mobile-tabbar">
-      <button class="m-tab active" data-view="overview" type="button"><span>◎</span><small>Overview</small></button>
-      <button class="m-tab" data-view="plan" type="button"><span>✎</span><small>My Plan</small></button>
-      <button class="m-tab ux-streamlined-only" data-view="optimize" type="button"><span>✦</span><small>Optimize</small></button>
-      <button class="m-tab ux-streamlined-only" data-view="explore" type="button"><span>⚡</span><small>Explore</small></button>
+    <nav class="mobile-tabbar nav-post-onboard" aria-label="Mobile Navigation" id="mobile-tabbar">
+      <button class="m-tab active" data-view="overview" data-stage="1" type="button"><span>◎</span><small>Overview</small></button>
+      <button class="m-tab" data-view="plan" data-stage="1" type="button"><span>✎</span><small>My Plan</small></button>
+      <button class="m-tab ux-streamlined-only" data-view="optimize" data-stage="2" type="button"><span>✦</span><small>Optimize</small></button>
+      <button class="m-tab ux-streamlined-only" data-view="explore" data-stage="3" type="button"><span>⚡</span><small>Explore</small></button>
       <button class="m-tab ux-classic-only" data-view="cashflow" type="button"><span>⇄</span><small>Cash Flow</small></button>
       <button class="m-tab ux-classic-only" data-view="roth" type="button"><span>◆</span><small>Roth</small></button>
-      <button class="m-tab" id="btn-mobile-more" type="button"><span>☰</span><small>More</small></button>
+      <button class="m-tab" id="btn-mobile-more" data-stage="1" type="button"><span>☰</span><small>More</small></button>
     </nav>
   </div>
 
@@ -327,10 +343,10 @@
       <div class="mobile-sheet-scroll">
         <div class="mobile-sheet-label">WORKSPACES</div>
         <div class="mobile-more-grid mobile-more-2col ux-streamlined-only">
-          <button class="btn btn-secondary" data-mobile-view="action_center" type="button">☑ Action Center <span class="nav-badge" id="mobile-alerts-badge-streamlined">0</span></button>
-          <button class="btn btn-secondary" data-mobile-view="demos" type="button">🎯 Guided Demos</button>
-          <button class="btn btn-secondary" data-mobile-view="stress" type="button">⚡ Stress Test Lab</button>
-          <button class="btn btn-secondary" data-mobile-view="scenarios" type="button">⊞ Scenarios</button>
+          <button class="btn btn-secondary" data-mobile-view="action_center" data-stage="4" type="button">☑ Action Center <span class="nav-badge" id="mobile-alerts-badge-streamlined">0</span></button>
+          <button class="btn btn-secondary" data-mobile-view="demos" data-stage="4" type="button">🎯 Guided Demos</button>
+          <button class="btn btn-secondary" data-mobile-view="stress" data-stage="3" type="button">⚡ Stress Test Lab</button>
+          <button class="btn btn-secondary" data-mobile-view="scenarios" data-stage="3" type="button">⊞ Scenarios</button>
         </div>
         <div class="mobile-more-grid mobile-more-2col ux-classic-only">
           <button class="btn btn-secondary" data-mobile-view="assumptions" type="button">⚙ Assumptions</button>
@@ -346,8 +362,8 @@
 
         <div class="mobile-sheet-label">IPHONE APP &amp; TOOLS</div>
         <div class="mobile-more-grid">
-          <button class="btn btn-primary" id="mobile-blueprint" type="button">📋 Full Execution Blueprint (PDF / Doc)</button>
-          <button class="btn btn-secondary" id="mobile-quick-wizard" type="button">⚡ 3-Min Quick Setup Wizard</button>
+          <button class="btn btn-primary" id="mobile-blueprint" data-stage="4" type="button">📋 Full Execution Blueprint (PDF / Doc)</button>
+          <button class="btn btn-secondary" id="mobile-quick-wizard" type="button">↺ Replay Guided Setup (?wizard=1)</button>
           <button class="btn btn-primary" id="mobile-install-ios" type="button">📱 Install iPhone Demo App</button>
           <button class="btn btn-secondary" id="mobile-toggle-help" type="button">💡 Toggle Hover Help</button>
           <button class="btn btn-secondary" id="mobile-toggle-calc-help" type="button">🧮 Toggle Calculation Help (fx)</button>
